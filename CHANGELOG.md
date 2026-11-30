@@ -1,3 +1,9 @@
+# Wanderer Maps 1.3.59
+
+### Fixed
+- The atlas: the capitals and other places of the map show their own icon again, not the whole sheet of the places' icons squeezed into one.
+- The flight line starts with the take off, even when the way first turns away from the next stop (out of Stormwind).
+
 # Wanderer Maps 1.3.58
 
 ### Changed

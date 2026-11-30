@@ -26,6 +26,7 @@ local PASS_NEAR = 70 -- yards: a stop flown over
 local PASS_AWAY = 15 -- yards beyond the closest: the stop is behind
 local PASS_BEYOND = 0.03 -- share of the next stretch flown: a stop never come close to is behind
 local GUESS_FROM = 0.12 -- share of a stretch flown before its time is guessed from your pace
+local GUESS_MOST = 0.85 -- share of a guessed stretch the time alone may move your dot to
 local BOARD_WAIT = 10 -- seconds a chosen flight waits for the take off
 local RESTORE_FOR = 1800 -- seconds: a flight taken up again after a reload
 local STEP = 0.1 -- seconds between two looks
@@ -320,8 +321,13 @@ function ns.FollowFlight(state, elapsed, px, py, here)
 		left = left + plan.hops[index].seconds
 		guessed = guessed or not plan.hops[index].learned
 	end
-	-- Your dot: learned, by the time; guessed, by your place (by the time without one).
-	local within = (stretch.learned or not share) and math.min(1, into / stretch.seconds) or share
+	-- Your dot: learned, by the time; guessed, by your place, and by the time too while your place says little (a
+	-- take off that first turns away from the next stop, out of a city: the dot leaves with you all the same,
+	-- never past most of the stretch on a guess alone).
+	local byTime = math.min(1, into / stretch.seconds)
+	local within
+	if stretch.learned or not share then within = byTime
+	else within = math.max(share, math.min(byTime, GUESS_MOST)) end
 	local where = plan.at[hop] + (plan.at[hop + 1] - plan.at[hop]) * within
 	return where, left, guessed and true or false, nextLeft
 end

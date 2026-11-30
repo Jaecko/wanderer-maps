@@ -55,6 +55,29 @@ local GIVER_ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
 local DOOR_ICON, RAID_ICON = "Interface\\Icons\\INV_Misc_Key_13", "Interface\\Icons\\INV_Misc_Head_Dragon_01"
 local BOAT_ICON = "Interface\\Icons\\INV_Misc_Anchor"
 local POI_ICON = "Interface\\Minimap\\POIIcons"
+local POI_FLAG = "Interface\\Icons\\INV_Misc_Flag_01"
+-- The places' icons sheet: 14 a row, 18 pixels each on 256 (the game's own cut when it gives none).
+local POI_COLUMNS, POI_STEP = 14, 18 / 256
+
+-- Where a place's icon (its index on the sheet) is cut from: left, right, top, bottom; nil without an index.
+-- The game's own cut first (C_Minimap on this client, the old global on others), else the sheet's grid.
+function ns.PoiCoords(index)
+	index = tonumber(index)
+	if not index or index < 0 then return nil end
+	local minimap = rawget(_G, "C_Minimap")
+	for _, fn in ipairs({ minimap and minimap.GetPOITextureCoords or false, rawget(_G, "GetPOITextureCoords") or false }) do
+		if fn then
+			local ok, left, right, top, bottom = pcall(fn, index)
+			left, right, top, bottom = Clean(left), Clean(right), Clean(top), Clean(bottom)
+			if ok and type(left) == "number" and type(bottom) == "number" and right > left and bottom > top then
+				return left, right, top, bottom
+			end
+		end
+	end
+	local column, row = index % POI_COLUMNS, math.floor(index / POI_COLUMNS)
+	local left, top = column * POI_STEP, row * POI_STEP
+	return left, left + POI_STEP, top, top + POI_STEP
+end
 local ARROW_ICON = "Interface\\Minimap\\MinimapArrow"
 local YOU_SIZE, YOU_RING, YOU_RING_STEPS = 30, 19, 28
 
@@ -569,12 +592,16 @@ local function Dress(pin, data)
 		ns.ServiceIcon(icon, data.service)
 	elseif data.atlas and U.HasAtlas(data.atlas) then
 		icon:SetAtlas(data.atlas)
-	elseif data.textureIndex and data.kind == "poi" and GetPOITextureCoords then
+	elseif data.kind == "poi" and ns.PoiCoords(data.textureIndex) then
 		icon:SetTexture(POI_ICON)
-		icon:SetTexCoord(GetPOITextureCoords(data.textureIndex))
+		icon:SetTexCoord(ns.PoiCoords(data.textureIndex))
+	elseif data.kind == "poi" then
+		-- (no icon of its own known: the game's flag, never the whole sheet of the places' icons)
+		icon:SetTexture(POI_FLAG)
+		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	else
-		icon:SetTexture(data.file or POI_ICON)
-		if data.file and data.file:find("Icons\\") then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+		icon:SetTexture(data.file or POI_FLAG)
+		if (data.file or POI_FLAG):find("Icons\\") then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
 	end
 	if data.faded then icon:SetDesaturated(true) end
 	-- (one quest chosen: its marks stand out, the others step back; a quest to hand in stays plain to see)
