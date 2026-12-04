@@ -957,9 +957,50 @@ local function DrawOutline(fieldKey, used, picked)
 	return used
 end
 
+-- The game's own shape of a quest, the one its map shows: for the quest you follow or chose, and for each quest the
+-- data places nowhere on this map (one mark alone said one place where the game knows several). Drawn by the game
+-- itself, so no place it knows is ever missing here.
+local SHAPE_FILL, SHAPE_EDGE = 70, 190 -- (0 to 255)
+local shapesDrawn
+local function DrawShapes()
+	local shape = ui.shape
+	if shape == nil then
+		local ok, made = pcall(CreateFrame, "QuestPOIFrame", nil, ui.world)
+		shape = ok and made and made.DrawBlob and made or false
+		ui.shape = shape
+		if shape then
+			shape:SetAllPoints(ui.world)
+			shape:EnableMouse(false)
+			Safe(shape.SetFillTexture, shape, "Interface\\WorldMap\\UI-QuestBlob-Inside")
+			Safe(shape.SetBorderTexture, shape, "Interface\\WorldMap\\UI-QuestBlob-Outside")
+			Safe(shape.SetFillAlpha, shape, SHAPE_FILL)
+			Safe(shape.SetBorderAlpha, shape, SHAPE_EDGE)
+			Safe(shape.SetBorderScalar, shape, 1)
+		end
+	end
+	if not shape then return end
+	local map = ns.AtlasMap()
+	local ids = {}
+	if map and Shown("quests") and not Far(map) and not HabitatHere() then
+		local followed = PinnedQuest()
+		for _, data in ipairs(pins) do
+			if data.kind == "quest" and not data.done and (not data.hidden or data.quest == followed or (chosen and data.quest == chosen.quest)) then
+				ids[#ids + 1] = data.quest
+			end
+		end
+	end
+	-- (drawn again each time: the game's shape shrinks as the quest goes on)
+	shapesDrawn = tostring(map) .. ":" .. table.concat(ids, ",")
+	Safe(shape.DrawNone, shape)
+	if not map then return end
+	Safe(shape.SetMapID, shape, map)
+	for _, id in ipairs(ids) do Safe(shape.DrawBlob, shape, id, true) end
+end
+
 local zonesDrawn -- what is drawn now: nothing is redone when nothing changed
 function ns.AtlasDrawZones()
 	if not ui then return end
+	DrawShapes()
 	if not zones then
 		zonesDrawn = nil
 		ui.zonePool:ReleaseAll()
@@ -2616,6 +2657,7 @@ end
 function ns.AtlasDumpContent(out)
 	out.pins = #pins
 	out.zones = zones and true or false
+	out.shape = { frame = ui and ui.shape and true or false, drawn = shapesDrawn or "none" }
 	local map = ns.AtlasMap()
 	out.questsShown = map and #QuestsOn(map) or 0
 	-- (the route's line: why it is drawn or not)
