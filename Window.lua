@@ -321,7 +321,7 @@ function ns.Init()
 		news = L.NEWS_LINES,
 		defaults = { enabled = true, followGame = true, gps = true, boats = true, gamePin = true, minimap = true, arrow = true, arrowQuiet = true,
 			world = true, unexplored = true, explored = true, zoneFacts = true, services = false, flightNotice = false,
-			hearth = false, travel = "balanced", atlas = true, flightLine = true, corpse = true, noteRadius = 250, atlasOthers = true },
+			hearth = false, travel = "balanced", atlas = true, flightLine = true, corpse = true, noteRadius = 250, atlasOthers = true, gather = true },
 		ranges = { ["maps.noteRadius"] = { 25, 250, 25 } },
 		-- (the flight line names the destination: Wanderer's travel card leaves it the title, keeps the fade and the camera)
 		takes = { flightCard = function()
@@ -374,6 +374,8 @@ function ns.Init()
 			o.Header(L.SECTION_WORLD_MAP)
 			Check("atlas", L.ATLAS_OPTION, L.ATLAS_OPTION_DESC, ns.Changed)
 			Check("atlasOthers", L.ATLAS_OTHERS_OPTION, L.ATLAS_OTHERS_OPTION_DESC, ns.AtlasRefresh)
+			-- (offered only with a gathering trade: asked again each time the page is laid out; the saved value is kept)
+			Check("gather", L.ATLAS_GATHER_OPTION, L.ATLAS_GATHER_OPTION_DESC, ns.GatherChanged).hidden = function() return not ns.GatherAvailable() end
 			Check("world", L.WORLD_OPTION, L.WORLD_OPTION_DESC, ns.RefreshWorld)
 			Check("unexplored", L.UNEXPLORED_OPTION, L.UNEXPLORED_OPTION_DESC, ns.RefreshWorld)
 			Check("explored", L.EXPLORED_OPTION, L.EXPLORED_OPTION_DESC, ns.RefreshWorld)
@@ -408,6 +410,7 @@ function ns.Init()
 	ns.InitWorld()
 	ns.InitArrow()
 	ns.InitMinimap()
+	ns.InitGather()
 	ns.InitAtlas()
 	local events = CreateFrame("Frame")
 	for _, event in ipairs({ "QUEST_TURNED_IN", "QUEST_ACCEPTED" }) do pcall(events.RegisterEvent, events, event) end
@@ -429,6 +432,8 @@ function ns.Init()
 	_G.WandererMaps = {
 		-- (Wanderer Maps on: its route and notes offered; off, the others offer the game's own pin alone)
 		IsOn = On,
+		-- (Wanderer Professions: its spots setting or a trade changed)
+		GatherChanged = function() if ns.GatherChanged then ns.GatherChanged() end end,
 		AtlasOn = AtlasOn,
 		Go = function(map, x, y, title, info)
 			if not On() then return U.Pin(map, x, y) and true or false end

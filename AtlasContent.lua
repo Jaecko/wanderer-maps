@@ -93,6 +93,8 @@ local LAYERS = {
 	{ "poi", "ATLAS_POI", "Interface\\Icons\\INV_Misc_Flag_01", true },
 	-- (the marks of other addons, GatherMate2 and HandyNotes: its button shows only while one is loaded and the option is on)
 	{ "others", "ATLAS_OTHERS", "Interface\\Icons\\INV_Misc_Spyglass_02", true },
+	-- (the herbs and veins of your trades, Wanderer Professions' data: its button shows only with a gathering trade; the same switch as the option)
+	{ "gather", "ATLAS_GATHER", "Interface\\Icons\\Trade_Herbalism", true },
 }
 
 local ui
@@ -106,6 +108,10 @@ local panelView = "map" -- what the panel shows when nothing is chosen: "map" (t
 local journalOffset = 0
 
 local function Shown(key)
+	if key == "gather" then
+		local settings = ns.Settings()
+		return not (settings and settings.gather == false)
+	end
 	local db = ns.AtlasDb()
 	db.layers = type(db.layers) == "table" and db.layers or {}
 	if db.layers[key] ~= nil then return db.layers[key] end
@@ -397,6 +403,13 @@ function ns.AtlasOthersChanged()
 	if window and window:IsShown() and Shown("others") and OthersOn() then ns.AtlasRefresh() end
 end
 
+-- The herbs and veins of your trades (Gather.lua), within the layer.
+local function AddGather(list, map)
+	ns.GatherNoCap()
+	if not (Shown("gather") and ns.GatherAvailable()) or Far(map) then return end
+	for _, data in ipairs(ns.GatherAtlasPins(map)) do Add(list, data) end
+end
+
 local function Collect(map)
 	local list = {}
 	zones = nil
@@ -414,6 +427,7 @@ local function Collect(map)
 	AddGivers(list, map)
 	AddNotes(list, map)
 	AddOthers(list, map)
+	AddGather(list, map)
 	AddQuests(list, map)
 	AddRoute(list, map)
 	return list
@@ -1522,6 +1536,7 @@ local function DrawOverview()
 	local facts = map and not Far(map) and ns.ZoneFacts(map) or ""
 	-- (marks of other addons left out past the most kept: said here, never silently)
 	if othersCapped then facts = facts ~= "" and (facts .. "\n" .. L.ATLAS_OTHERS_CAPPED) or L.ATLAS_OTHERS_CAPPED end
+	if ns.GatherCapped() and Shown("gather") then facts = facts ~= "" and (facts .. "\n" .. L.ATLAS_GATHER_CAPPED) or L.ATLAS_GATHER_CAPPED end
 	ui.about:SetText(facts)
 	local shown = 0
 	-- (more than the panel holds: the last line says how many more, a click opens the journal)
@@ -2067,6 +2082,15 @@ local function DrawLayers()
 				moved = true
 			end
 		end
+		if button.key == "gather" then
+			-- (no gathering trade, or no Wanderer Professions: no button, no room kept for it)
+			local here = ns.GatherAvailable()
+			if (button.unavailable or false) == here then
+				button.unavailable = not here
+				button:SetShown(here)
+				moved = true
+			end
+		end
 		local on = Shown(button.key)
 		button.icon:SetDesaturated(not on)
 		button.icon:SetAlpha(on and 1 or 0.5)
@@ -2105,9 +2129,10 @@ local function BuildLayers(side)
 		button.word:SetText(L[layer[2]])
 		button:SetScript("OnClick", function(self)
 			local db = ns.AtlasDb()
+			Skin.Play("click")
+			if self.key == "gather" then return ns.GatherToggle() end
 			Shown(self.key)
 			db.layers[self.key] = not Shown(self.key)
-			Skin.Play("click")
 			ns.AtlasRefresh()
 		end)
 		Skin.Tooltip(button, L[layer[2]], "ANCHOR_TOP")

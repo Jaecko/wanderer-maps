@@ -43,3 +43,4 @@ Window.lua
 Atlas.lua
 AtlasContent.lua
 Others.lua
+Gather.lua
