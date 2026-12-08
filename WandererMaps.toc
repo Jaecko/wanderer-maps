@@ -12,7 +12,7 @@
 ## Notes-zhCN: 世界地图上的分段路线与笔记，屏幕上指向当前路点的箭头；一键加入 Wanderer Quests 的地点。
 ## Notes-zhTW: 世界地圖上的分段路線與筆記，螢幕上指向目前路點的箭頭；一鍵加入 Wanderer Quests 的地點。
 ## Category: Map & Minimap
-## Version: 1.3.60
+## Version: 1.3.61
 ## Author: Jaekco
 ## IconTexture: Interface\Icons\INV_Misc_Map_01
 ## RequiredDeps: Wanderer
@@ -22,6 +22,7 @@
 ## X-Curse-Project-ID: 1787045
 ## X-Website: https://wanderer-addon.com
 
+Libs\embeds.xml
 Locales.lua
 Locales\[TextLocale].lua
 Places.lua
@@ -41,3 +42,4 @@ Cards.lua
 Window.lua
 Atlas.lua
 AtlasContent.lua
+Others.lua

@@ -91,6 +91,8 @@ local LAYERS = {
 	{ "doors", "ATLAS_DOORS", DOOR_ICON, true },
 	{ "services", "ATLAS_SERVICES", "Interface\\Minimap\\Tracking\\Innkeeper", true },
 	{ "poi", "ATLAS_POI", "Interface\\Icons\\INV_Misc_Flag_01", true },
+	-- (the marks of other addons, GatherMate2 and HandyNotes: its button shows only while one is loaded and the option is on)
+	{ "others", "ATLAS_OTHERS", "Interface\\Icons\\INV_Misc_Spyglass_02", true },
 }
 
 local ui
@@ -373,6 +375,26 @@ local function AddPoi(list, map)
 	end
 end
 
+-- The marks of other addons here (Others.lua), within the layer and the option; the last look's cap is said in the panel.
+local othersCapped = false
+local function OthersOn()
+	local settings = ns.Settings()
+	return ns.OtherPins ~= nil and ns.OthersAvailable() and not (settings and settings.atlasOthers == false)
+end
+local function AddOthers(list, map)
+	othersCapped = false
+	if not (Shown("others") and OthersOn()) then return end
+	local marks, capped = ns.OtherPins(map)
+	for _, data in ipairs(marks) do Add(list, data) end
+	othersCapped = capped and true or false
+end
+
+-- Another addon changed its marks: drawn again when the layer is on and the atlas open.
+function ns.AtlasOthersChanged()
+	local window = ns.AtlasFrame()
+	if window and window:IsShown() and Shown("others") and OthersOn() then ns.AtlasRefresh() end
+end
+
 local function Collect(map)
 	local list = {}
 	zones = nil
@@ -389,6 +411,7 @@ local function Collect(map)
 	AddTravel(list, map)
 	AddGivers(list, map)
 	AddNotes(list, map)
+	AddOthers(list, map)
 	AddQuests(list, map)
 	AddRoute(list, map)
 	return list
@@ -476,6 +499,14 @@ end
 local function PinClick(self, button)
 	local data = self.data
 	if not data then return end
+	-- (a mark of another addon: its own click, Shift and Ctrl as for every place; a right click it does not use goes back)
+	if data.kind == "other" then
+		if IsShiftKeyDown() and data.place then return ns.ChatLink(data.place.map, data.place.x, data.place.y, data.title) end
+		if IsControlKeyDown() and data.place then return ns.AddStep(data.place.map, data.place.x, data.place.y, data.title) end
+		if data.click then return data.click(self, button) end
+		if button == "RightButton" then return ns.AtlasUp() end
+		return
+	end
 	-- (a right click goes back to the map around, as on the game's map; your own steps and notes keep their card)
 	if button == "RightButton" and data.kind ~= "step" and data.kind ~= "note" then return ns.AtlasUp() end
 	if IsShiftKeyDown() and (data.kind == "objective" or data.kind == "quest") and data.quest then
@@ -567,10 +598,13 @@ local function NewPin()
 	pin:SetScript("OnClick", PinClick)
 	pin:SetScript("OnEnter", function(self)
 		local data = self.data
-		if data and data.tip then ns.ShowTip(self, data.tip, "ANCHOR_RIGHT") end
+		if data and data.enter then data.enter(self)
+		elseif data and data.tip then ns.ShowTip(self, data.tip, "ANCHOR_RIGHT") end
 		DrawArc(data)
 	end)
-	pin:SetScript("OnLeave", function()
+	pin:SetScript("OnLeave", function(self)
+		local data = self.data
+		if data and data.leave then data.leave(self) end
 		GameTooltip:Hide()
 		DrawArc(nil)
 	end)
@@ -583,7 +617,19 @@ local function Dress(pin, data)
 	icon:SetTexCoord(0, 1, 0, 1)
 	icon:SetDesaturated(false)
 	icon:SetVertexColor(1, 1, 1, 1)
-	if data.step then
+	local size = data.size or PIN
+	pin:SetSize(size, size)
+	if data.kind == "other" then
+		-- (another addon's mark: its picture, its cut and tint; the fields its handlers read on the pin they are given)
+		icon:SetTexture(data.file or POI_FLAG)
+		if data.coords then
+			icon:SetTexCoord(unpack(data.coords))
+		elseif type(data.file) == "string" and data.file:find("Icons\\") then
+			icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		end
+		if data.tint then icon:SetVertexColor(data.tint[1] or 1, data.tint[2] or 1, data.tint[3] or 1, data.tint[4] or 1) end
+		pin.pluginName, pin.coord, pin.uiMapID, pin.mapFile = data.plugin, data.coord, data.uiMapID, nil
+	elseif data.step then
 		icon.wandererGold = nil
 		ns.StepIcon(icon, data.current)
 	elseif data.note then
@@ -606,7 +652,7 @@ local function Dress(pin, data)
 	if data.faded then icon:SetDesaturated(true) end
 	-- (one quest chosen: its marks stand out, the others step back; a quest to hand in stays plain to see)
 	local other = data.kind == "objective" and not data.turnIn and chosen ~= nil and chosen.quest ~= nil and chosen.quest ~= data.quest
-	pin:SetAlpha(data.faded and 0.65 or other and 0.35 or 1)
+	pin:SetAlpha(data.alpha or (data.faded and 0.65 or other and 0.35 or 1))
 	pin.number:SetText(data.step and data.index or data.count or "")
 	local isChosen = chosen ~= nil and chosen.kind == data.kind and chosen.title == data.title
 	pin.halo:SetShown(isChosen)
@@ -1471,7 +1517,10 @@ local function DrawOverview()
 	ui.kicker:SetText(Kick(L.ATLAS_ON_THIS_MAP))
 	ui.placeTitle:SetText(type(info) == "table" and Clean(info.name) or "")
 	ui.placeTitle:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-	ui.about:SetText(map and not Far(map) and ns.ZoneFacts(map) or "")
+	local facts = map and not Far(map) and ns.ZoneFacts(map) or ""
+	-- (marks of other addons left out past the most kept: said here, never silently)
+	if othersCapped then facts = facts ~= "" and (facts .. "\n" .. L.ATLAS_OTHERS_CAPPED) or L.ATLAS_OTHERS_CAPPED end
+	ui.about:SetText(facts)
 	local shown = 0
 	-- (more than the panel holds: the last line says how many more, a click opens the journal)
 	local bestiary = Bestiary()
@@ -2005,13 +2054,25 @@ end
 -- What is shown --------------------------------------------------------------------------------------------------------
 
 local function DrawLayers()
+	local moved = false
 	for _, button in ipairs(ui.layers) do
+		if button.key == "others" then
+			-- (no other addon loaded, or the option off: no button, no room kept for it)
+			local here = OthersOn()
+			if (button.unavailable or false) == here then
+				button.unavailable = not here
+				button:SetShown(here)
+				moved = true
+			end
+		end
 		local on = Shown(button.key)
 		button.icon:SetDesaturated(not on)
 		button.icon:SetAlpha(on and 1 or 0.5)
 		local c = Skin.COLORS[on and "text" or "muted"]
 		button.word:SetTextColor(c[1], c[2], c[3])
 	end
+	-- (a button come or gone: the legend laid out again)
+	if moved then ns.AtlasFitLegend() end
 end
 
 -- The legend, one small line along the bottom of the map: an icon and a word, a click to show or hide. Too narrow
@@ -2059,7 +2120,7 @@ function ns.AtlasFitLegend()
 	local widths, total = {}, 0
 	for at, button in ipairs(ui.layers) do
 		widths[at] = 16 + 4 + U.Measure(button.word, "GetStringWidth", 60)
-		total = total + widths[at] + LEGEND_GAP
+		if not button.unavailable then total = total + widths[at] + LEGEND_GAP end
 	end
 	local words = total + LEGEND_GAP <= room
 	local previous
@@ -2067,8 +2128,10 @@ function ns.AtlasFitLegend()
 		button.word:SetShown(words)
 		button:SetWidth(words and widths[at] or 16)
 		button:ClearAllPoints()
-		if previous then button:SetPoint("LEFT", previous, "RIGHT", LEGEND_GAP, 0) else button:SetPoint("LEFT", ui.legend, "LEFT", LEGEND_GAP, 0) end
-		previous = button
+		if not button.unavailable then
+			if previous then button:SetPoint("LEFT", previous, "RIGHT", LEGEND_GAP, 0) else button:SetPoint("LEFT", ui.legend, "LEFT", LEGEND_GAP, 0) end
+			previous = button
+		end
 	end
 end
 

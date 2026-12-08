@@ -321,7 +321,7 @@ function ns.Init()
 		news = L.NEWS_LINES,
 		defaults = { enabled = true, followGame = true, gps = true, boats = true, gamePin = true, minimap = true, arrow = true, arrowQuiet = true,
 			world = true, unexplored = true, explored = true, zoneFacts = true, services = false, flightNotice = false,
-			hearth = false, travel = "balanced", atlas = true, flightLine = true, corpse = true, noteRadius = 250 },
+			hearth = false, travel = "balanced", atlas = true, flightLine = true, corpse = true, noteRadius = 250, atlasOthers = true },
 		ranges = { ["maps.noteRadius"] = { 25, 250, 25 } },
 		-- (the flight line names the destination: Wanderer's travel card leaves it the title, keeps the fade and the camera)
 		takes = { flightCard = function()
@@ -373,6 +373,7 @@ function ns.Init()
 
 			o.Header(L.SECTION_WORLD_MAP)
 			Check("atlas", L.ATLAS_OPTION, L.ATLAS_OPTION_DESC, ns.Changed)
+			Check("atlasOthers", L.ATLAS_OTHERS_OPTION, L.ATLAS_OTHERS_OPTION_DESC, ns.AtlasRefresh)
 			Check("world", L.WORLD_OPTION, L.WORLD_OPTION_DESC, ns.RefreshWorld)
 			Check("unexplored", L.UNEXPLORED_OPTION, L.UNEXPLORED_OPTION_DESC, ns.RefreshWorld)
 			Check("explored", L.EXPLORED_OPTION, L.EXPLORED_OPTION_DESC, ns.RefreshWorld)

@@ -15,3 +15,5 @@ An extension of [Wanderer](https://github.com/Jaecko/wanderer): it needs Wandere
 - Opened from Wanderer's menu, a key of yours or /wmaps. Settings in Wanderer's options.
 
 More on [wanderer-addon.com](https://wanderer-addon.com).
+
+The minimap pins are placed by [HereBeDragons](https://github.com/Nevcairiel/HereBeDragons) (Nevcairiel, BSD license), with LibStub (public domain) and CallbackHandler-1.0 (BSD), fetched when the addon is packaged.
