@@ -268,7 +268,9 @@ local function AddQuests(list, map)
 	for _, quest in ipairs(QuestsOn(map)) do
 		seen[quest.id] = true
 		-- (a quest with marks: its line in the panel only)
-		Add(list, { kind = "quest", quest = quest.id, x = quest.x, y = quest.y, title = quest.title, done = quest.done, hidden = marked[quest.id] ~= nil,
+		Add(list, { kind = "quest", quest = quest.id, x = quest.x, y = quest.y, title = quest.title, done = quest.done,
+			-- (a quest the data places only in part: its own mark kept, and the game's shape drawn)
+			hidden = marked[quest.id] ~= nil and not marked[quest.id].partial,
 			file = quest.done and COMPLETE_ICON or OBJECTIVE_ICON, level = 40, tip = { quest.title, ns.TipLine(quest.done and L.ATLAS_QUEST_DONE or L.ATLAS_QUEST_OPEN, "blue") } })
 	end
 	-- (one the game does not place here but the data does: its line in the panel too)
@@ -624,7 +626,7 @@ local function Dress(pin, data)
 		icon:SetTexture(data.file or POI_FLAG)
 		if data.coords then
 			icon:SetTexCoord(unpack(data.coords))
-		elseif type(data.file) == "string" and data.file:find("Icons\\") then
+		elseif type(data.file) == "string" and data.file:lower():find("icons\\") then
 			icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 		end
 		if data.tint then icon:SetVertexColor(data.tint[1] or 1, data.tint[2] or 1, data.tint[3] or 1, data.tint[4] or 1) end
