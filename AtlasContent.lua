@@ -23,14 +23,13 @@ end
 
 local PIN = 22
 local NEAR, CLOSE = 1.6, 2.5 -- the zooms where the small places, then their names, come
-local MAX_RESULTS, MAX_QUEST_ROWS, MAX_STEPS = 7, 11, 9
+local MAX_RESULTS, MAX_STEPS = 7, 9
 local MAX_NOTE_RESULTS = 3 -- (your notes found: a few, the places keep their room)
 local SEARCH_WIDTH, LEGEND_HEIGHT, LEGEND_GAP = 250, 26, 14
 local TABS_HEIGHT = 34
 -- (the kit's row heights and tints when this Wanderer has them; read raw: an older one simply has none)
 local KIT_ROW = Skin and rawget(Skin, "ROW")
 local JOURNAL_ROW = KIT_ROW and KIT_ROW.compact or 24
-local QUEST_ROW = KIT_ROW and KIT_ROW.normal or 34 -- (a quest of the panel: its step)
 local HOVER, CHOSEN = Skin and rawget(Skin, "HOVER") or 0.05, Skin and rawget(Skin, "CHOSEN") or 0.1
 local MAX_REWARDS, REWARD_SIZE = 12, 28
 local REWARD_ROOM = 7 * (REWARD_SIZE + 4) -- (more than seven: smaller, all on the line)
@@ -99,13 +98,16 @@ local LAYERS = {
 
 local ui
 local DrawJournal, QuestText, DrawRewards, Pushable
+local DrawOverview, BuildList -- (the lists of quests: made in one block, they keep the file's locals few)
 local pins, chosen, query = {}, nil, ""
 local index -- the search's places
 local arc = {} -- the line shown while a dock is under the mouse
 local zones -- where your quests' objectives lie: { wide, tall, cells = { cell -> { quest = true } }, quests = { quest -> { title, words } } }
 local hoveredZone -- the quests of the zone under the mouse
 local panelView = "map" -- what the panel shows when nothing is chosen: "map" (this map) or "journal" (all your quests)
-local journalOffset = 0
+local lists = {} -- the two lists of quests (the journal's, this map's): { frame, rows, offset, search, cross, scroll, empty }
+local listQuery = "" -- what the quests' search says (both lists, one search)
+local gameDrawn = {} -- the quests whose zone the game draws itself on this map: { quest = true }
 
 local function Shown(key)
 	if key == "gather" then
@@ -274,7 +276,7 @@ local function AddQuests(list, map)
 	for _, quest in ipairs(QuestsOn(map)) do
 		seen[quest.id] = true
 		-- (a quest with marks: its line in the panel only)
-		Add(list, { kind = "quest", quest = quest.id, x = quest.x, y = quest.y, title = quest.title, done = quest.done,
+		Add(list, { kind = "quest", quest = quest.id, x = quest.x, y = quest.y, title = quest.title, done = quest.done, onGame = true,
 			-- (a quest the data places only in part: its own mark kept, and the game's shape drawn)
 			hidden = marked[quest.id] ~= nil and not marked[quest.id].partial,
 			file = quest.done and COMPLETE_ICON or OBJECTIVE_ICON, level = 40, tip = { quest.title, ns.TipLine(quest.done and L.ATLAS_QUEST_DONE or L.ATLAS_QUEST_OPEN, "blue") } })
@@ -931,6 +933,19 @@ function ns.AtlasReadZones(marks)
 	end
 end
 
+-- (the owners of a cell that our own zones still draw: a quest the game draws itself is left to the game)
+local function Own(owners)
+	if not owners or owners.habitat or next(gameDrawn) == nil then return owners end
+	local out
+	for quest in pairs(owners) do
+		if not gameDrawn[quest] then
+			out = out or {}
+			out[quest] = true
+		end
+	end
+	return out
+end
+
 local function ZoneOwners(x, y)
 	return zones and zones.cells[math.floor(y * zones.tall) * zones.wide + math.floor(x * zones.wide)] or nil
 end
@@ -943,7 +958,7 @@ local function DrawFill(picked)
 	for y = 0, zones.tall - 1 do
 		local runState, runFrom = 0, 0
 		for x = 0, wide do
-			local owners = x < wide and cells[y * wide + x]
+			local owners = x < wide and Own(cells[y * wide + x])
 			local state = owners and (picked and owners[picked] and 2 or 1) or 0
 			if state ~= runState then
 				if runState > 0 then
@@ -1019,49 +1034,79 @@ local function DrawOutline(fieldKey, used, picked)
 	return used
 end
 
--- The game's own shape of a quest, the one its map shows: for the quest you follow or chose, and for each quest the
--- data places nowhere on this map (one mark alone said one place where the game knows several). Drawn by the game
--- itself, so no place it knows is ever missing here.
-local SHAPE_FILL, SHAPE_EDGE = 70, 190 -- (0 to 255)
-local shapesDrawn
-local function DrawShapes()
-	local shape = ui.shape
-	if shape == nil then
-		local ok, made = pcall(CreateFrame, "QuestPOIFrame", nil, ui.world)
-		shape = ok and made and made.DrawBlob and made or false
-		ui.shape = shape
-		if shape then
-			shape:SetAllPoints(ui.world)
-			shape:EnableMouse(false)
-			Safe(shape.SetFillTexture, shape, "Interface\\WorldMap\\UI-QuestBlob-Inside")
-			Safe(shape.SetBorderTexture, shape, "Interface\\WorldMap\\UI-QuestBlob-Outside")
-			Safe(shape.SetFillAlpha, shape, SHAPE_FILL)
-			Safe(shape.SetBorderAlpha, shape, SHAPE_EDGE)
-			Safe(shape.SetBorderScalar, shape, 1)
-		end
+-- The game's own shape of a quest, the one its map shows: drawn for every quest of yours not done that the game
+-- places on this map (C_QuestLog.GetQuestsOnMap), the one you follow or chose in a second frame over the others, in
+-- a stronger tint. Drawn by the game itself, so no place it knows is ever missing here. Our own computed zones
+-- (the data of Wanderer Quests) only stand for the quests the game does not place on this map; never both for one
+-- quest (gameDrawn says which the game has).
+local shapesDrawn, DrawShapes, GameQuestAt
+do
+local SHAPE_FILL, SHAPE_EDGE = 50, 150 -- (0 to 255) the quests of the map
+local SHAPE_FILL_TOP, SHAPE_EDGE_TOP = 100, 255 -- the quest chosen or followed
+local function MakeShape(fill, edge)
+	local ok, made = pcall(CreateFrame, "QuestPOIFrame", nil, ui.world)
+	if not (ok and made and made.DrawBlob) then return false end
+	made:SetAllPoints(ui.world)
+	made:EnableMouse(false)
+	Safe(made.SetFillTexture, made, "Interface\\WorldMap\\UI-QuestBlob-Inside")
+	Safe(made.SetBorderTexture, made, "Interface\\WorldMap\\UI-QuestBlob-Outside")
+	Safe(made.SetFillAlpha, made, fill)
+	Safe(made.SetBorderAlpha, made, edge)
+	Safe(made.SetBorderScalar, made, 1)
+	return made
+end
+
+function DrawShapes()
+	if ui.shape == nil then
+		ui.shape = MakeShape(SHAPE_FILL, SHAPE_EDGE)
+		ui.shapeTop = ui.shape and MakeShape(SHAPE_FILL_TOP, SHAPE_EDGE_TOP) or false
+		-- (over the others: the same layer, made after)
+		if ui.shapeTop and ui.shape.GetFrameLevel then Safe(ui.shapeTop.SetFrameLevel, ui.shapeTop, ui.shape:GetFrameLevel() + 1) end
 	end
-	if not shape then return end
+	wipe(gameDrawn)
+	if not ui.shape then return end
 	local map = ns.AtlasMap()
-	local ids = {}
+	local base, top = {}, {}
 	if map and Shown("quests") and not Far(map) and not HabitatHere() then
 		local followed = PinnedQuest()
 		for _, data in ipairs(pins) do
-			if data.kind == "quest" and not data.done and (not data.hidden or data.quest == followed or (chosen and data.quest == chosen.quest)) then
-				ids[#ids + 1] = data.quest
+			if data.kind == "quest" and data.onGame and not data.done and not gameDrawn[data.quest] then
+				gameDrawn[data.quest] = true
+				local list = (ui.shapeTop and (data.quest == followed or (chosen and data.quest == chosen.quest))) and top or base
+				list[#list + 1] = data.quest
 			end
 		end
 	end
 	-- (drawn again each time: the game's shape shrinks as the quest goes on)
-	shapesDrawn = tostring(map) .. ":" .. table.concat(ids, ",")
-	Safe(shape.DrawNone, shape)
-	if not map then return end
-	Safe(shape.SetMapID, shape, map)
-	for _, id in ipairs(ids) do Safe(shape.DrawBlob, shape, id, true) end
+	shapesDrawn = tostring(map) .. ":" .. table.concat(base, ",") .. "|" .. table.concat(top, ",")
+	for _, set in ipairs({ { ui.shape, base }, { ui.shapeTop, top } }) do
+		local shape = set[1]
+		if shape then
+			Safe(shape.DrawNone, shape)
+			if map then
+				Safe(shape.SetMapID, shape, map)
+				for _, id in ipairs(set[2]) do Safe(shape.DrawBlob, shape, id, true) end
+			end
+		end
+	end
+end
+
+-- The quest of the game's shape under a point of the map (0 to 1), nil when none or when the frame cannot say.
+function GameQuestAt(x, y)
+	if not (ui and x and next(gameDrawn)) then return nil end
+	for _, shape in ipairs({ ui.shapeTop or false, ui.shape or false }) do
+		if shape and shape.UpdateMouseOverTooltip then
+			local id = Clean((Safe(shape.UpdateMouseOverTooltip, shape, x, y)))
+			if type(id) == "number" and gameDrawn[id] then return id end
+		end
+	end
+end
 end
 
 local zonesDrawn -- what is drawn now: nothing is redone when nothing changed
 function ns.AtlasDrawZones()
 	if not ui then return end
+	if ns.GatherAtlasDraw then ns.GatherAtlasDraw() end
 	DrawShapes()
 	if not zones then
 		zonesDrawn = nil
@@ -1070,17 +1115,17 @@ function ns.AtlasDrawZones()
 		return
 	end
 	local picked = not zones.habitat and chosen and chosen.quest or nil
-	local now = zones.signature .. ":" .. tostring(picked) .. ":" .. math.floor(ns.AtlasScale() * 100)
+	local now = zones.signature .. ":" .. tostring(picked) .. ":" .. math.floor(ns.AtlasScale() * 100) .. ":" .. tostring(next(gameDrawn) and shapesDrawn)
 	if now == zonesDrawn then return end
 	zonesDrawn = now
 	DrawFill(picked)
 	local used = 0
 	-- (the chosen quest's outlines last: over the others)
 	for fieldKey, quest in pairs(zones.fieldQuest) do
-		if quest ~= picked then used = DrawOutline(fieldKey, used, picked) end
+		if quest ~= picked and not gameDrawn[quest] then used = DrawOutline(fieldKey, used, picked) end
 	end
 	for fieldKey, quest in pairs(zones.fieldQuest) do
-		if picked and quest == picked then used = DrawOutline(fieldKey, used, picked) end
+		if picked and quest == picked and not gameDrawn[quest] then used = DrawOutline(fieldKey, used, picked) end
 	end
 	for at = used + 1, #ui.zoneLines do ui.zoneLines[at]:Hide() end
 end
@@ -1093,8 +1138,19 @@ local function SortedOwners(owners)
 	return ids
 end
 
+-- The quests under a point of the map: the game's own shape there (when it says), and our zones (the data's). Their
+-- ids as a set; a creature's habitat alone when that is what is shown.
+local function Under(x, y)
+	local owners = ZoneOwners(x, y)
+	local game = GameQuestAt(x, y)
+	if not game or (owners and owners.habitat) then return owners end
+	local merged = { [game] = true }
+	for quest in pairs(owners or {}) do merged[quest] = true end
+	return merged
+end
+
 function ns.AtlasHoverZone(x, y)
-	local owners = x and ZoneOwners(x, y)
+	local owners = x and Under(x, y)
 	if not owners then
 		if hoveredZone then
 			hoveredZone = nil
@@ -1112,13 +1168,15 @@ function ns.AtlasHoverZone(x, y)
 	end
 	local ids = SortedOwners(owners)
 	-- (each quest with the very things asked whose zone this is: where to go for what)
-	local cell = math.floor(y * zones.tall) * zones.wide + math.floor(x * zones.wide)
 	local here = {}
-	for fieldKey, quest in pairs(zones.fieldQuest or {}) do
-		local word = zones.fieldWord[fieldKey]
-		if word and (zones.fields[fieldKey][cell] or 0) >= ZONE_LEVEL then
-			here[quest] = here[quest] or {}
-			table.insert(here[quest], word)
+	if zones then
+		local cell = math.floor(y * zones.tall) * zones.wide + math.floor(x * zones.wide)
+		for fieldKey, quest in pairs(zones.fieldQuest or {}) do
+			local word = zones.fieldWord[fieldKey]
+			if word and (zones.fields[fieldKey][cell] or 0) >= ZONE_LEVEL then
+				here[quest] = here[quest] or {}
+				table.insert(here[quest], word)
+			end
 		end
 	end
 	local parts = {}
@@ -1131,14 +1189,27 @@ function ns.AtlasHoverZone(x, y)
 	hoveredZone = key
 	local lines = {}
 	for _, id in ipairs(ids) do
-		local info = zones.quests[id]
-		lines[#lines + 1] = { info.title, GOLD[1], GOLD[2], GOLD[3] }
-		for _, word in ipairs(here[id] or info.words) do lines[#lines + 1] = word end
+		local info = zones and zones.quests[id]
+		local pin = QuestOf({ quest = id })
+		lines[#lines + 1] = { info and info.title or pin and pin.title or QuestTitle(id) or "", GOLD[1], GOLD[2], GOLD[3] }
+		if here[id] or info then
+			for _, word in ipairs(here[id] or info.words) do lines[#lines + 1] = word end
+		else
+			-- (the game's shape of a quest the data does not know: what is left to do)
+			local shown = 0
+			for _, item in ipairs(Objectives(id)) do
+				if not item.done and shown < 3 then
+					shown = shown + 1
+					lines[#lines + 1] = item.text
+				end
+			end
+		end
 	end
 	lines[#lines + 1] = ns.TipLine(L.ATLAS_QUEST_OPEN, "blue")
 	-- (the controller's cursor is not the mouse's: beside the map)
 	ns.ShowTip(ui.clip, lines, ns.AtlasPadCursor() and "ANCHOR_RIGHT" or "ANCHOR_CURSOR")
 end
+
 
 -- The zone under the mouse, lit (the game's own picture for it).
 function ns.AtlasHighlight(map, x, y)
@@ -1346,7 +1417,7 @@ function ns.AtlasClick(button, x, y)
 	local child = ns.AtlasChildAt(x, y)
 	if child then return ns.AtlasSetMap(child) end
 	-- (a zone of a quest: that quest; several there: the next one, click after click)
-	local owners = ZoneOwners(x, y)
+	local owners = Under(x, y)
 	-- (a creature's habitat: its card beside the atlas)
 	if owners and owners.habitat then
 		local bestiary = _G.WandererBestiary
@@ -1378,7 +1449,7 @@ local function ClearPanel()
 	ui.about:SetText("")
 	ui.chip:Set(nil)
 	ui.chip2:Set(nil)
-	for _, button in ipairs({ ui.goButton, ui.addButton, ui.noteButton, ui.removeButton, ui.openButton, ui.backButton, ui.shareButton, ui.abandonButton, ui.rewards, ui.journal }) do button:Hide() end
+	for _, button in ipairs({ ui.goButton, ui.addButton, ui.noteButton, ui.removeButton, ui.openButton, ui.backButton, ui.shareButton, ui.abandonButton, ui.rewards, ui.journal, ui.mapList }) do button:Hide() end
 end
 
 -- Followed in your objectives list (the game's own watch list, Wanderer Quests' list too): a box to tick, as in the
@@ -1457,144 +1528,7 @@ end
 
 local function ChosenQuest() return chosen and chosen.kind == "quest" and chosen.quest or nil end
 
-local function QuestRow(index_)
-	local row = ui.rows[index_]
-	if row then return row end
-	row = CreateFrame("Button", nil, ui.card)
-	row:SetHeight(QUEST_ROW - 2)
-	row:SetPoint("TOPLEFT", ui.listTop, "BOTTOMLEFT", 0, -(index_ - 1) * QUEST_ROW)
-	row:SetPoint("TOPRIGHT", ui.listTop, "BOTTOMRIGHT", 0, -(index_ - 1) * QUEST_ROW)
-	row.ground = row:CreateTexture(nil, "BACKGROUND")
-	row.ground:SetAllPoints()
-	row.ground:SetColorTexture(1, 1, 1, 0.035)
-	row.watch = WatchBox(row, function() return row.data and row.data.quest end)
-	row.icon = row:CreateTexture(nil, "ARTWORK")
-	row.icon:SetSize(18, 18)
-	row.icon:SetPoint("LEFT", row.watch.box, "RIGHT", 6, 0)
-	row.text = Skin.Text(row, "GameTooltipTextSmall", "text")
-	row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-	row.text:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-	row.text:SetJustifyH("LEFT")
-	row.text:SetWordWrap(false)
-	SelectLine(row)
-	row:SetScript("OnEnter", function(self)
-		Paint(self, true)
-		if self.data and self.data.kind == "creature" then Skin.ShowTip(self, { self.data.title, L.ATLAS_BESTIARY_TIP }) end
-	end)
-	row:SetScript("OnLeave", function(self)
-		Paint(self, false)
-		GameTooltip:Hide()
-	end)
-	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	-- (the top button: its right click, the quest's card; a creature has none, set as it is drawn)
-	row.padRight, row.padRightWord = true, L.PAD_PLACE
-	row:SetScript("OnClick", function(self, button)
-		local data = self.data
-		if not data then return end
-		-- (more than the panel holds: the journal has them all)
-		if data.kind == "more" then
-			Skin.Play("click")
-			return ns.AtlasSetPanel("journal", true)
-		end
-		-- (a creature your quests ask for: its card in Wanderer Bestiary, beside the atlas; again: closed)
-		if data.kind == "creature" then
-			local bestiary = Bestiary()
-			if not bestiary then return end
-			Skin.Play("click")
-			if bestiary.Shown(ns.AtlasFrame()) == data.unit then
-				bestiary.Hide(ns.AtlasFrame())
-				ns.AtlasHabitat(nil)
-			else
-				bestiary.Show(data.unit, ns.AtlasFrame())
-				if bestiary.Habitat then ns.AtlasHabitat(data.unit, data.title, bestiary.Habitat(data.unit)) end
-			end
-			return ns.AtlasDrawPanel()
-		end
-		if button == "RightButton" then return ns.AtlasQuestCard(data.quest, data.title, data, self) end
-		if IsShiftKeyDown() and data.quest then return LinkQuest(data.quest, data.title) end
-		ChoosePlace(data)
-		ns.AtlasFocus(data.x, data.y)
-	end)
-	ui.rows[index_] = row
-	return row
-end
-
-local function DrawOverview()
-	local map = ns.AtlasMap()
-	if HabitatHere() then
-		ui.kicker:SetText(Kick(L.ATLAS_HABITAT))
-		ui.placeTitle:SetText(habitat.title or "")
-		ui.placeTitle:SetTextColor(Skin.COLORS.bad[1], Skin.COLORS.bad[2], Skin.COLORS.bad[3])
-		ui.about:SetText(L.ATLAS_HABITAT_ABOUT)
-		ui.backButton:Show()
-		return
-	end
-	local info = map and Safe(C_Map.GetMapInfo, map)
-	ui.kicker:SetText(Kick(L.ATLAS_ON_THIS_MAP))
-	ui.placeTitle:SetText(type(info) == "table" and Clean(info.name) or "")
-	ui.placeTitle:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-	local facts = map and not Far(map) and ns.ZoneFacts(map) or ""
-	-- (marks of other addons left out past the most kept: said here, never silently)
-	if othersCapped then facts = facts ~= "" and (facts .. "\n" .. L.ATLAS_OTHERS_CAPPED) or L.ATLAS_OTHERS_CAPPED end
-	if ns.GatherCapped() and Shown("gather") then facts = facts ~= "" and (facts .. "\n" .. L.ATLAS_GATHER_CAPPED) or L.ATLAS_GATHER_CAPPED end
-	ui.about:SetText(facts)
-	local shown = 0
-	-- (more than the panel holds: the last line says how many more, a click opens the journal)
-	local bestiary = Bestiary()
-	local total = 0
-	for _, data in ipairs(pins) do if data.kind == "quest" then total = total + 1 end end
-	for _, unit in ipairs(bestiary and hunted or {}) do if bestiary.Known(unit) then total = total + 1 end end
-	local room = total > MAX_QUEST_ROWS and MAX_QUEST_ROWS - 1 or MAX_QUEST_ROWS
-	for _, data in ipairs(pins) do
-		if data.kind == "quest" and shown < room then
-			shown = shown + 1
-			local row = QuestRow(shown)
-			row.data = data
-			row.padRight = true -- (the top button: its right click, the quest's card)
-			row.selected = data.quest ~= nil and data.quest == ChosenQuest()
-			Paint(row, false)
-			row.watch:Show()
-			row.watch:Refresh()
-			row.icon:SetTexCoord(0, 1, 0, 1)
-			row.icon:SetTexture(data.file)
-			row.text:SetText(data.title)
-			row:Show()
-		end
-	end
-	-- Below, the creatures they ask for here (with Wanderer Bestiary): a click opens their card beside.
-	local open = bestiary and bestiary.Shown(ns.AtlasFrame())
-	for _, unit in ipairs(bestiary and hunted or {}) do
-		if shown < room and bestiary.Known(unit) then
-			shown = shown + 1
-			local row = QuestRow(shown)
-			row.data = { kind = "creature", unit = unit, title = bestiary.Name(unit) }
-			row.padRight = false -- (either click opens its card: no top button)
-			row.selected = open == unit
-			Paint(row, false)
-			row.watch:Hide()
-			row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-			if not bestiary.Portrait(row.icon, unit) then row.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark") end
-			row.text:SetText(row.data.title)
-			row:Show()
-		end
-	end
-	if total > room then
-		shown = shown + 1
-		local row = QuestRow(shown)
-		row.data = { kind = "more" }
-		row.padRight = false
-		row.selected = false
-		Paint(row, false)
-		row.watch:Hide()
-		row.icon:SetTexCoord(0, 1, 0, 1)
-		row.icon:SetTexture(nil)
-		row.text:SetText(Skin.Colorize(L.ATLAS_MORE_QUESTS:format(total - room), "kicker"))
-		row:Show()
-	end
-	if shown == 0 then ui.objectives:SetText(L.ATLAS_NO_QUEST) end
-end
-
--- The journal: every quest of yours, by zone, as the game's list has them --------------------------------------------
+-- The journal: every quest of yours, by zone, as the game's list has them -----------------------------------------------
 
 local function QuestMapOf(id)
 	local map = GetQuestUiMapID and Clean(Safe(GetQuestUiMapID, id))
@@ -1604,7 +1538,7 @@ local function QuestMapOf(id)
 end
 
 local function OpenJournalQuest(entry)
-	local map = QuestMapOf(entry.id)
+	local map = not entry.here and QuestMapOf(entry.id) or nil
 	if map and map ~= ns.AtlasMap() then ns.AtlasSetMap(map) end
 	local data = QuestOf({ quest = entry.id }) or { kind = "quest", quest = entry.id, title = entry.title, done = QuestDone(entry.id), noPlace = true }
 	ChoosePlace(data)
@@ -1627,6 +1561,22 @@ function ns.AtlasOpenQuest(id, title)
 	if not chosen.noPlace then ns.AtlasFocus(chosen.x, chosen.y) end
 end
 
+do
+local SEARCH_ROOM, MAP_LIST_ABOVE = 28, 90 -- (the quests' search above a list; what this map's list leaves above it, from the tabs)
+
+-- A quest line of a list (the journal's, this map's): its level and kind as the game's log tells them, failed or not.
+-- info: the log's own line for it, when the caller has it.
+local function QuestEntry(id, title, info)
+	local log = C_QuestLog
+	if info == nil and log and log.GetLogIndexForQuestID and log.GetInfo then
+		local at = Clean(Safe(log.GetLogIndexForQuestID, id))
+		info = at and Safe(log.GetInfo, at) or nil
+	end
+	info = type(info) == "table" and info or nil
+	return { id = id, title = title, level = info and Clean(info.level) or nil, tag = TagMark(id, info and Clean(info.suggestedGroup)),
+		failed = QuestFailed(id, info) }
+end
+
 local function JournalEntries()
 	local out, log = {}, C_QuestLog
 	if not (log and log.GetNumQuestLogEntries and log.GetInfo) then return out end
@@ -1637,22 +1587,90 @@ local function JournalEntries()
 			if Clean(info.isHeader) then
 				out[#out + 1] = { header = title }
 			elseif title and Clean(info.questID) then
-				local id = Clean(info.questID)
-				out[#out + 1] = { id = id, title = title, level = Clean(info.level), tag = TagMark(id, Clean(info.suggestedGroup)),
-					failed = QuestFailed(id, info) }
+				out[#out + 1] = QuestEntry(Clean(info.questID), title, info)
 			end
 		end
 	end
 	return out
 end
 
-local function JournalRow(at)
-	local row = ui.journalRows[at]
+-- The lines of this map's list: its quests, then (with Wanderer Bestiary) the creatures they ask for, under a small
+-- title of their own.
+local function MapEntries()
+	local out = {}
+	for _, data in ipairs(pins) do
+		if data.kind == "quest" and data.quest then
+			local entry = QuestEntry(data.quest, data.title)
+			entry.here = true -- (on this map already: no other one asked for)
+			out[#out + 1] = entry
+		end
+	end
+	local bestiary = Bestiary()
+	local open = bestiary and bestiary.Shown(ns.AtlasFrame())
+	local first = true
+	for _, unit in ipairs(bestiary and hunted or {}) do
+		if bestiary.Known(unit) then
+			if first then
+				first = false
+				out[#out + 1] = { header = L.ATLAS_HUNTED, section = true }
+			end
+			out[#out + 1] = { unit = unit, title = bestiary.Name(unit), open = open == unit }
+		end
+	end
+	return out
+end
+
+-- What the search keeps, whatever the case and the accents: a quest whose title, objectives or zone (the title above
+-- it) say it; a title only above a quest kept.
+local function Filtered(entries)
+	local folded = U.Fold((listQuery:match("^%s*(.-)%s*$")))
+	if folded == "" then return entries end
+	local out, head, headed, zoneHit = {}, nil, false, false
+	for _, entry in ipairs(entries) do
+		if entry.header then
+			head, headed, zoneHit = entry, false, not entry.section and U.Matches(entry.header, folded, true)
+		else
+			local keep = zoneHit or U.Matches(entry.title, folded, true)
+			if not keep and entry.id then
+				for _, item in ipairs(Objectives(entry.id)) do
+					if U.Matches(item.text, folded, true) then keep = true break end
+				end
+			end
+			if keep then
+				if head and not headed then
+					headed = true
+					out[#out + 1] = head
+				end
+				out[#out + 1] = entry
+			end
+		end
+	end
+	return out
+end
+
+-- A creature your quests ask for: its card in Wanderer Bestiary, beside the atlas (again: closed).
+local function OpenCreature(unit, title)
+	local bestiary = Bestiary()
+	if not bestiary then return end
+	Skin.Play("click")
+	if bestiary.Shown(ns.AtlasFrame()) == unit then
+		bestiary.Hide(ns.AtlasFrame())
+		ns.AtlasHabitat(nil)
+	else
+		bestiary.Show(unit, ns.AtlasFrame())
+		if bestiary.Habitat then ns.AtlasHabitat(unit, title, bestiary.Habitat(unit)) end
+	end
+	return ns.AtlasDrawPanel()
+end
+
+-- One line of either list: the same box to follow, icon, level and name, count; one function for both.
+local function ListRow(list, at)
+	local row = list.rows[at]
 	if row then return row end
-	row = CreateFrame("Button", nil, ui.journal)
+	row = CreateFrame("Button", nil, list.frame)
 	row:SetHeight(JOURNAL_ROW - 1)
-	row:SetPoint("TOPLEFT", 0, -(at - 1) * JOURNAL_ROW)
-	row:SetPoint("TOPRIGHT", -Skin.SCROLL_WIDTH - 2, -(at - 1) * JOURNAL_ROW)
+	row:SetPoint("TOPLEFT", 0, -SEARCH_ROOM - (at - 1) * JOURNAL_ROW)
+	row:SetPoint("TOPRIGHT", -Skin.SCROLL_WIDTH - 2, -SEARCH_ROOM - (at - 1) * JOURNAL_ROW)
 	row.ground = row:CreateTexture(nil, "BACKGROUND")
 	row.ground:SetAllPoints()
 	row.watch = WatchBox(row, function() return row.entry and row.entry.id end)
@@ -1667,88 +1685,203 @@ local function JournalRow(at)
 	row.text:SetJustifyH("LEFT")
 	row.text:SetWordWrap(false)
 	SelectLine(row)
-	row:SetScript("OnEnter", function(self) if self.entry and self.entry.id then Paint(self, true) end end)
-	row:SetScript("OnLeave", function(self) if self.entry and self.entry.id then Paint(self, false) end end)
+	row:SetScript("OnEnter", function(self)
+		local entry = self.entry
+		if not (entry and (entry.id or entry.unit)) then return end
+		Paint(self, true)
+		if entry.unit then Skin.ShowTip(self, { entry.title, L.ATLAS_BESTIARY_TIP }) end
+	end)
+	row:SetScript("OnLeave", function(self)
+		local entry = self.entry
+		if not (entry and (entry.id or entry.unit)) then return end
+		Paint(self, false)
+		GameTooltip:Hide()
+	end)
 	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	row.padRight, row.padRightWord = true, L.PAD_PLACE -- (the top button: its right click, the quest's card)
 	row:SetScript("OnClick", function(self, button)
 		local entry = self.entry
-		if not (entry and entry.id) then return end
+		if not entry then return end
+		if entry.unit then return OpenCreature(entry.unit, entry.title) end
+		if not entry.id then return end
 		if button == "RightButton" then return ns.AtlasQuestCard(entry.id, entry.title, QuestOf({ quest = entry.id }), self) end
 		if IsShiftKeyDown() then return LinkQuest(entry.id, entry.title) end
 		OpenJournalQuest(entry)
 	end)
-	ui.journalRows[at] = row
+	list.rows[at] = row
 	return row
 end
 
-function DrawJournal()
-	ui.journal:Show()
-	ui.kicker:SetText("")
-	ui.placeTitle:SetText("")
-	local entries = JournalEntries()
-	local room = ui.card:GetHeight() - TABS_HEIGHT
-	local fits = math.max(1, math.floor(room / JOURNAL_ROW))
-	journalOffset = math.max(0, math.min(journalOffset, #entries - fits))
-	for at = 1, math.max(fits, #ui.journalRows) do
-		local entry = at <= fits and entries[journalOffset + at] or nil
-		local row = (entry or ui.journalRows[at]) and JournalRow(at)
-		if row then
-			row.entry = entry
-			row:SetShown(entry ~= nil)
-			-- (a zone's title has no box)
-			row.watch:SetShown(entry ~= nil and entry.id ~= nil)
-			row.padRight = entry ~= nil and entry.id ~= nil -- (a zone's title has no card)
-			if entry and entry.id then row.watch:Refresh() end
-			row.selected = entry ~= nil and entry.id ~= nil and entry.id == ChosenQuest()
-			row.line:SetShown(row.selected)
-			if entry and entry.header and GameLook() then
-				-- (the game look: a zone's title as the game's own quest log heads its zones, its band and gold words)
-				row.icon:Hide()
-				row.line:Hide()
-				row.ground:SetShown(Skin.GameAtlas(row.ground, "common-button-list-collapseExpand"))
-				row.text:SetFontObject(Skin.FontFor("GameFontNormal"))
-				row.text:SetText(entry.header or "")
-				row.text:SetTextColor(Skin.RGB("gold"))
-				row.count:SetText("")
-			elseif entry and entry.header then
-				row.icon:Hide()
-				row.ground:SetColorTexture(1, 1, 1, 0)
-				row.text:SetText(Skin.Colorize(U.Upper(entry.header or ""), "kicker"))
-				row.text:SetTextColor(1, 1, 1)
-				row.count:SetText("")
-			elseif entry then
-				if GameLook() then row.text:SetFontObject(Skin.FontFor("GameTooltipTextSmall")) end
-				local done = QuestDone(entry.id)
-				row.icon:Show()
-				row.icon:SetTexture(done and COMPLETE_ICON or OBJECTIVE_ICON)
-				Paint(row, false)
-				row.text:SetText(entry.level and ("[" .. entry.level .. (entry.tag or "") .. "] " .. entry.title) or entry.title)
-				if entry.failed then
-					-- (failed: in red, said in place of its count, as the game's log says it)
-					local bad = Skin.COLORS.bad
-					row.text:SetTextColor(bad[1], bad[2], bad[3])
-				elseif entry.level then
-					row.text:SetTextColor(W.QuestLevelColor(entry.level))
-				else
-					row.text:SetTextColor(Skin.COLORS.text[1], Skin.COLORS.text[2], Skin.COLORS.text[3])
-				end
-				local total, finished = 0, 0
-				for _, item in ipairs(Objectives(entry.id)) do
-					total = total + 1
-					if item.done then finished = finished + 1 end
-				end
-				if entry.failed then
-					row.count:SetText(Skin.Colorize(_G.FAILED or "", "bad"))
-				else
-					row.count:SetText(total > 0 and (finished .. "/" .. total) or "")
-				end
-			end
+local function FillRow(row, entry)
+	row.entry = entry
+	row:SetShown(entry ~= nil)
+	if not entry then return end
+	local quest = entry.id ~= nil
+	-- (a zone's title, a creature: no box to follow)
+	row.watch:SetShown(quest)
+	row.padRight = quest -- (a title or a creature: no quest's card)
+	if quest then row.watch:Refresh() end
+	row.selected = (quest and entry.id == ChosenQuest()) or entry.open == true
+	row.line:SetShown(row.selected)
+	if entry.header and GameLook() then
+		-- (the game look: a zone's title as the game's own quest log heads its zones, its band and gold words)
+		row.icon:Hide()
+		row.line:Hide()
+		row.ground:SetShown(Skin.GameAtlas(row.ground, "common-button-list-collapseExpand"))
+		row.text:SetFontObject(Skin.FontFor("GameFontNormal"))
+		row.text:SetText(entry.header or "")
+		row.text:SetTextColor(Skin.RGB("gold"))
+		row.count:SetText("")
+	elseif entry.header then
+		row.icon:Hide()
+		row.ground:SetColorTexture(1, 1, 1, 0)
+		row.text:SetText(Skin.Colorize(U.Upper(entry.header or ""), "kicker"))
+		row.text:SetTextColor(1, 1, 1)
+		row.count:SetText("")
+	else
+		if GameLook() then row.text:SetFontObject(Skin.FontFor("GameTooltipTextSmall")) end
+		row.icon:Show()
+		Paint(row, false)
+		row.count:SetText("")
+		if entry.unit then
+			-- (a creature: its portrait, its name)
+			row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			local bestiary = Bestiary()
+			if not (bestiary and bestiary.Portrait(row.icon, entry.unit)) then row.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark") end
+			row.text:SetText(entry.title or "")
+			row.text:SetTextColor(Skin.COLORS.text[1], Skin.COLORS.text[2], Skin.COLORS.text[3])
+			return
+		end
+		row.icon:SetTexCoord(0, 1, 0, 1)
+		row.icon:SetTexture(QuestDone(entry.id) and COMPLETE_ICON or OBJECTIVE_ICON)
+		row.text:SetText(entry.level and ("[" .. entry.level .. (entry.tag or "") .. "] " .. entry.title) or entry.title)
+		if entry.failed then
+			-- (failed: in red, said in place of its count, as the game's log says it)
+			local bad = Skin.COLORS.bad
+			row.text:SetTextColor(bad[1], bad[2], bad[3])
+		elseif entry.level then
+			row.text:SetTextColor(W.QuestLevelColor(entry.level))
+		else
+			row.text:SetTextColor(Skin.COLORS.text[1], Skin.COLORS.text[2], Skin.COLORS.text[3])
+		end
+		local total, finished = 0, 0
+		for _, item in ipairs(Objectives(entry.id)) do
+			total = total + 1
+			if item.done then finished = finished + 1 end
+		end
+		if entry.failed then
+			row.count:SetText(Skin.Colorize(_G.FAILED or "", "bad"))
+		else
+			row.count:SetText(total > 0 and (finished .. "/" .. total) or "")
 		end
 	end
-	ui.journalScroll:Set(#entries, fits, journalOffset)
-	ui.journalEmpty:SetShown(entries[1] == nil)
 end
+
+-- The search of the quests: one for both lists, the text and the cross of each kept as it says.
+local function SetFilter(text)
+	text = text or ""
+	if text == listQuery then return end
+	listQuery = text
+	for _, list in pairs(lists) do list.offset = 0 end
+	ns.AtlasDrawPanel()
+end
+
+-- What fits in a list: its own height when the game has laid it out, else what the card leaves.
+local function ListRoom(list, above)
+	local height = U.Measure(list.frame, "GetHeight", nil)
+	if not height or height < JOURNAL_ROW * 2 then height = ui.card:GetHeight() - TABS_HEIGHT - above end
+	return height
+end
+
+-- One list drawn: the search above, the lines kept, the scroll, a word when there is nothing (nothing found, or nothing at all).
+local function DrawList(list, entries, above, none)
+	list.frame:Show()
+	if list.search:GetText() ~= listQuery then list.search:SetText(listQuery) end
+	list.cross:SetShown(listQuery ~= "")
+	local kept = Filtered(entries)
+	local fits = math.max(1, math.floor((ListRoom(list, above) - SEARCH_ROOM) / JOURNAL_ROW))
+	list.offset = math.max(0, math.min(list.offset, #kept - fits))
+	for at = 1, math.max(fits, #list.rows) do
+		local entry = at <= fits and kept[list.offset + at] or nil
+		local row = (entry or list.rows[at]) and ListRow(list, at)
+		if row then FillRow(row, entry) end
+	end
+	list.scroll:Set(#kept, fits, list.offset)
+	list.empty:SetText(listQuery:find("%S") and entries[1] and L.SEARCH_NOTHING or none)
+	list.empty:SetShown(kept[1] == nil)
+end
+
+function DrawOverview()
+	local map = ns.AtlasMap()
+	if HabitatHere() then
+		ui.kicker:SetText(Kick(L.ATLAS_HABITAT))
+		ui.placeTitle:SetText(habitat.title or "")
+		ui.placeTitle:SetTextColor(Skin.COLORS.bad[1], Skin.COLORS.bad[2], Skin.COLORS.bad[3])
+		ui.about:SetText(L.ATLAS_HABITAT_ABOUT)
+		ui.backButton:Show()
+		return
+	end
+	local info = map and Safe(C_Map.GetMapInfo, map)
+	ui.kicker:SetText(Kick(L.ATLAS_ON_THIS_MAP))
+	ui.placeTitle:SetText(type(info) == "table" and Clean(info.name) or "")
+	ui.placeTitle:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+	local facts = map and not Far(map) and ns.ZoneFacts(map) or ""
+	-- (marks of other addons left out past the most kept: said here, never silently)
+	if othersCapped then facts = facts ~= "" and (facts .. "\n" .. L.ATLAS_OTHERS_CAPPED) or L.ATLAS_OTHERS_CAPPED end
+	if ns.GatherCapped() and Shown("gather") then facts = facts ~= "" and (facts .. "\n" .. L.ATLAS_GATHER_CAPPED) or L.ATLAS_GATHER_CAPPED end
+	ui.about:SetText(facts)
+	DrawList(lists.map, MapEntries(), MAP_LIST_ABOVE, L.ATLAS_NO_QUEST)
+end
+
+function DrawJournal()
+	ui.kicker:SetText("")
+	ui.placeTitle:SetText("")
+	DrawList(lists.journal, JournalEntries(), 0, L.ATLAS_JOURNAL_EMPTY)
+end
+
+-- A list of quests: its search (a cross to clear it; Escape clears, then closes), its scroll, its word for nothing.
+function BuildList(frame, rows)
+	local list = { frame = frame, rows = rows, offset = 0 }
+	frame:EnableMouseWheel(true)
+	frame:SetScript("OnMouseWheel", function(_, delta)
+		list.offset = list.offset - delta * 2
+		ns.AtlasDrawPanel()
+	end)
+	list.cross = Skin.GlyphButton(frame, "close", 10, L.ATLAS_CLEAR, function()
+		list.search:SetText("")
+		list.search:ClearFocus()
+		SetFilter("")
+	end)
+	list.cross:SetPoint("TOPRIGHT", -Skin.SCROLL_WIDTH + 2, -3)
+	list.cross:Hide()
+	list.search = Skin.CreateInput(frame, nil, 40, { hint = L.ATLAS_QUEST_SEARCH,
+		onChange = function(input, typed)
+			if typed then SetFilter(input:GetText() or "") end
+		end,
+		-- (Escape: the words go first, the window next time)
+		onEscape = function(input)
+			if (input:GetText() or "") ~= "" then
+				input:SetText("")
+				SetFilter("")
+			end
+			input:ClearFocus()
+		end })
+	list.search:SetPoint("TOPLEFT", 0, 0)
+	list.search:SetPoint("RIGHT", list.cross, "LEFT", -2, 0)
+	list.scroll = Skin.ScrollBar(frame, function(value)
+		list.offset = math.floor(value + 0.5)
+		ns.AtlasDrawPanel()
+	end)
+	list.scroll:SetPoint("TOPRIGHT", 0, -SEARCH_ROOM)
+	list.scroll:SetPoint("BOTTOMRIGHT")
+	list.empty = Skin.Text(frame, "GameTooltipText", "muted")
+	list.empty:SetPoint("TOPLEFT", 0, -SEARCH_ROOM - 30)
+	list.empty:SetPoint("TOPRIGHT", -Skin.SCROLL_WIDTH, -SEARCH_ROOM - 30)
+	list.empty:SetJustifyH("CENTER")
+	return list
+end
+end
+
 
 -- What a quest says and gives (the game answers for the quest selected in its log: put back after) ----------------------
 
@@ -1975,7 +2108,8 @@ end
 function ns.AtlasPanelView() return panelView end
 -- byYou: a tab clicked (the choice let go); else the atlas opening on a view (the quest you follow kept chosen).
 function ns.AtlasSetPanel(view, byYou)
-	panelView, chosen, journalOffset = view, nil, 0
+	panelView, chosen = view, nil
+	for _, list in pairs(lists) do list.offset = 0 end
 	-- (the journal asked for, by its key or its tab: the journal shows, nothing chosen over it)
 	if byYou or view ~= "map" then letGo = true else KeepPinned() end
 	ns.AtlasDrawPanel()
@@ -2615,29 +2749,22 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	ui.rewardIcons = {}
 	ui.rewardMoney = Skin.Text(ui.rewards, "GameTooltipTextSmall", "text")
 	ui.rewardMoney:SetPoint("RIGHT")
-	-- The journal: over the panel's place, with its own scroll.
+	-- The journal, and this map's list of quests: two lists of one same kind (a search above, the lines, a scroll).
 	ui.journal = CreateFrame("Frame", nil, card)
 	ui.journal:SetPoint("TOPLEFT", 0, -TABS_HEIGHT)
 	ui.journal:SetPoint("BOTTOMRIGHT")
-	ui.journal:EnableMouseWheel(true)
-	ui.journal:SetScript("OnMouseWheel", function(_, delta)
-		journalOffset = journalOffset - delta * 2
-		ns.AtlasDrawPanel()
-	end)
 	ui.journalRows = {}
-	ui.journalScroll = Skin.ScrollBar(ui.journal, function(value)
-		journalOffset = math.floor(value + 0.5)
-		ns.AtlasDrawPanel()
-	end)
-	ui.journalScroll:SetPoint("TOPRIGHT")
-	ui.journalScroll:SetPoint("BOTTOMRIGHT")
-	ui.journalEmpty = Skin.Text(ui.journal, "GameTooltipText", "muted")
-	ui.journalEmpty:SetPoint("TOP", 0, -30)
-	ui.journalEmpty:SetText(L.ATLAS_JOURNAL_EMPTY)
+	lists.journal = BuildList(ui.journal, ui.journalRows)
+	ui.journalScroll, ui.journalEmpty = lists.journal.scroll, lists.journal.empty
 	ui.listTop = CreateFrame("Frame", nil, card)
 	ui.listTop:SetHeight(1)
 	ui.listTop:SetPoint("TOPLEFT", ui.placeTitle, "BOTTOMLEFT", 0, -52)
 	ui.listTop:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, 0)
+	ui.mapList = CreateFrame("Frame", nil, card)
+	ui.mapList:SetPoint("TOPLEFT", ui.listTop, "BOTTOMLEFT")
+	ui.mapList:SetPoint("BOTTOMRIGHT")
+	lists.map = BuildList(ui.mapList, ui.rows)
+	ui.lists = lists
 	ui.goButton = Skin.Button(card, L.ATLAS_GO, function() if ui.current then ns.GoTo(ui.current) end end, "main")
 	ui.goButton:SetPoint("BOTTOMLEFT", 0, 62)
 	ui.goButton:SetWidth(rightWidth)

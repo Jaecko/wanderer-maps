@@ -252,6 +252,8 @@ local function Place(map, x, y, title, info)
 		place.quest = tonumber(info.quest)
 		if type(info.label) == "string" and info.label ~= "" then place.label = info.label end
 		if type(info.icon) == "string" then place.icon = info.icon end
+		-- (a gathering tour's stop: which spot it is, so the tour knows when that spot is gathered or seen empty)
+		if info.gather == true and type(info.gatherKey) == "string" then place.gather, place.gatherKey = true, info.gatherKey end
 	end
 	return place
 end
@@ -629,14 +631,18 @@ function ns.ClearAsked()
 end
 
 -- A tour: the places ordered from where you stand, each the nearest from the last, as the route. The count made.
-function ns.RouteFrom(places)
+-- opts: ordered (the places are already in the order to follow), ask (the question when a route is let go, with its
+-- step count), made (the words said once made, with the count).
+function ns.RouteFrom(places, opts)
 	if type(places) ~= "table" then return 0 end
+	opts = type(opts) == "table" and opts or {}
 	local steps = #ns.Route().steps
-	if steps > 1 and not ns.routeAsked then
+	-- (a single step that is not a tour's own is a route too)
+	if (steps > 1 or (steps == 1 and not ns.Route().steps[1].gather)) and not ns.routeAsked then
 		-- (a route of several steps is not thrown away without a word; the tour made once agreed)
-		Skin.Ask(L.ROUTE_REPLACE:format(steps), function()
+		Skin.Ask((opts.ask or L.ROUTE_REPLACE):format(steps), function()
 			ns.routeAsked = true
-			ns.RouteFrom(places)
+			ns.RouteFrom(places, opts)
 			ns.routeAsked = nil
 		end)
 		return -1
@@ -656,6 +662,7 @@ function ns.RouteFrom(places)
 		for index, entry in ipairs(left) do
 			-- (another continent: far; the same: as the crow flies)
 			local d = entry.instance == at.instance and math.sqrt((entry.wx - at.wx) ^ 2 + (entry.wy - at.wy) ^ 2) or 1e9
+			if opts.ordered then break end
 			if d < best then best, bestIndex = d, index end
 		end
 		local chosen = table.remove(left, bestIndex)
@@ -665,7 +672,7 @@ function ns.RouteFrom(places)
 	end
 	ns.PlanLegs()
 	ns.Changed()
-	W.Print(L.ROUTE_MADE:format(#route.steps))
+	W.Print((opts.made or L.ROUTE_MADE):format(#route.steps))
 	return #route.steps
 end
 

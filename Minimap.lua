@@ -18,7 +18,7 @@ local Safe, Clean = U and U.Safe, U and U.Clean
 local STEP = 0.1 -- seconds between two looks
 local EDGE = 8 -- pixels kept from the minimap's edge
 local PIN, DOT, NOTE = 16, 4, 14
-local GATHER, GATHER_MOST = 14, 60 -- a spot's pin, and the most shown at once (the nearest)
+local GATHER, GATHER_STEP = 14, 0.22 -- a spot's pin, and the seconds between two looks at the spots (the others look every 0.1)
 local NOTE_ALPHA = 0.8
 -- The minimap's reach in yards by zoom level (the game's own values), outdoors and indoors.
 local RADII = { outdoor = { 233.33, 200, 166.67, 133.33, 100, 66.67 }, indoor = { 150, 120, 90, 60, 40, 25 } }
@@ -241,9 +241,9 @@ local function Notes(at)
 	for index = count + 1, #notePins do notePins[index]:Hide() end
 end
 
--- The herbs and veins of your trades around you (Gather.lua), the nearest ones, small, grayed when your rank cannot gather
--- them yet. Their world places are read once for each map.
-local gatherMap, gatherList, gatherSaid -- (said: the cap, told once for the session)
+-- The herbs and veins of your trades around you (Gather.lua, GatherAssist.lua): the few nearest ones worth showing, by
+-- what is known of each (a real icon only where you gathered; a small pale dot for the data's word alone), none in the
+-- clear circle around your arrow nor close enough to hide the game's own tracking, and none against the edge.
 local function NewGatherPin()
 	local pin = CreateFrame("Frame", nil, overlay)
 	Named(pin)
@@ -255,51 +255,11 @@ local function NewGatherPin()
 	return pin
 end
 
-local function DressGather(pin, spot)
-	pin.icon:SetTexture(ns.GATHER_ICONS[spot.kind])
-	pin.icon:SetDesaturated(not spot.reachable)
-	pin:SetAlpha(spot.reachable and 0.95 or 0.55)
-	pin.tip = ("%s (%s %d)"):format(spot.name or "?", spot.job or "", spot.skill or 0)
-end
-
-local function GatherSpots()
-	local map = Clean(Safe(C_Map.GetBestMapForUnit, "player"))
-	if map ~= gatherMap or not gatherList then
-		gatherMap, gatherList = map, {}
-		for _, spot in ipairs(map and ns.GatherSpotsOn(map) or {}) do
-			local wx, wy, instance = ns.WorldOf(map, spot.x, spot.y)
-			if wx then
-				spot.world = { wx, wy, instance }
-				gatherList[#gatherList + 1] = spot
-			end
-		end
-	end
-	return gatherList
-end
-
 local function Gathering(at)
-	local near = {}
-	if ns.GatherOn() then
-		for _, spot in ipairs(GatherSpots()) do
-			local w = spot.world
-			local d = (w[1] - at.x) ^ 2 + (w[2] - at.y) ^ 2
-			if (w[3] == nil or at.instance == nil or w[3] == at.instance) and d <= at.radius * at.radius then
-				near[#near + 1] = { spot = spot, d = d }
-			end
-		end
-	end
-	table.sort(near, function(a, b) return a.d < b.d end)
-	-- (more than the most: said once for the map, never silently)
-	if #near > GATHER_MOST then
-		if not gatherSaid then
-			gatherSaid = true
-			if W and W.Print then W.Print(ns.L.GATHER_MINIMAP_CAPPED) end
-		end
-		for index = #near, GATHER_MOST + 1, -1 do near[index] = nil end
-	end
+	local picked = ns.GatherOn() and ns.GatherPick(ns.GatherWorldSpots(), at) or {}
 	local kept = HBD and {} or nil
 	local count = 0
-	for _, item in ipairs(near) do
+	for _, item in ipairs(picked) do
 		local spot = item.spot
 		local w = spot.world
 		if kept then
@@ -317,7 +277,7 @@ local function Gathering(at)
 				end
 			end
 			if pin then
-				DressGather(pin, spot)
+				ns.GatherDress(pin, spot, item.state, item.alpha)
 				kept[spot] = true
 			end
 		else
@@ -325,7 +285,7 @@ local function Gathering(at)
 			if x then
 				count = count + 1
 				local pin = gatherPins[count] or NewGatherPin()
-				DressGather(pin, spot)
+				ns.GatherDress(pin, spot, item.state, item.alpha)
 				pin:ClearAllPoints()
 				pin:SetPoint("CENTER", Minimap, "CENTER", x, y)
 				pin:Show()
@@ -333,7 +293,7 @@ local function Gathering(at)
 		end
 	end
 	if kept then
-		-- (the spots out of reach now: their pins taken away, one entry each)
+		-- (the spots no longer worth showing: their pins taken away, one entry each)
 		for spot, pin in pairs(gatherOf) do
 			if not kept[spot] then
 				gatherOf[spot] = nil
@@ -374,7 +334,10 @@ local function Look()
 	local radius, half = Radius(), Minimap:GetWidth() / 2
 	-- (nothing moved and nothing changed since the last look: the pins stand where they are)
 	local drawn = last
-	if drawn.x == px and drawn.y == py and drawn.instance == here and drawn.turn == turn and drawn.radius == radius
+	local now = GetTime and GetTime() or 0
+	-- (the spots skipped at the last look because it was too soon: looked at once the time has passed)
+	local settled = not (drawn.gatherStale and now - (drawn.gatherAt or 0) >= GATHER_STEP)
+	if settled and drawn.x == px and drawn.y == py and drawn.instance == here and drawn.turn == turn and drawn.radius == radius
 		and drawn.half == half and drawn.version == ns.version then
 		-- (HereBeDragons moves the pins on its own: only their fading follows where its edge falls)
 		if HBD then
@@ -387,7 +350,13 @@ local function Look()
 	drawn.x, drawn.y, drawn.instance, drawn.turn, drawn.radius, drawn.half, drawn.version = px, py, here, turn, radius, half, ns.version
 	local at = { x = px, y = py, instance = here, turn = turn, radius = radius, half = half }
 	Notes(at)
-	Gathering(at)
+	-- (the spots: looked at four or five times a second at most, and at once when anything changed)
+	if drawn.gatherAt == nil or now - drawn.gatherAt >= GATHER_STEP or drawn.gatherAt > now then
+		drawn.gatherAt, drawn.gatherStale = now, nil
+		Gathering(at)
+	else
+		drawn.gatherStale = true
+	end
 	-- The steps.
 	for index, step in ipairs(route.steps) do
 		local pin = Pin(index)
@@ -456,7 +425,7 @@ function ns.RefreshMinimap()
 	wipe(spots)
 	for note in pairs(noteSpots) do noteSpots[note] = nil end
 	for _, pin in ipairs(notePins) do pin.key = nil end
-	gatherList = nil
+	ns.GatherForget()
 	-- (the pins put again where the route and the notes now are)
 	Clear()
 	wipe(last)

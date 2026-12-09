@@ -321,8 +321,10 @@ function ns.Init()
 		news = L.NEWS_LINES,
 		defaults = { enabled = true, followGame = true, gps = true, boats = true, gamePin = true, minimap = true, arrow = true, arrowQuiet = true,
 			world = true, unexplored = true, explored = true, zoneFacts = true, services = false, flightNotice = false,
-			hearth = false, travel = "balanced", atlas = true, flightLine = true, corpse = true, noteRadius = 250, atlasOthers = true, gather = true },
-		ranges = { ["maps.noteRadius"] = { 25, 250, 25 } },
+			hearth = false, travel = "balanced", atlas = true, flightLine = true, corpse = true, noteRadius = 250, atlasOthers = true, gather = true,
+			gatherFree = 22, gatherNear = 30, gatherMost = 15, gatherRespawn = 10, gatherEmpty = true },
+		ranges = { ["maps.noteRadius"] = { 25, 250, 25 }, ["maps.gatherFree"] = { 0, 60, 2 }, ["maps.gatherNear"] = { 0, 100, 5 },
+			["maps.gatherMost"] = { 5, 40, 5 }, ["maps.gatherRespawn"] = { 5, 60, 5 } },
 		-- (the flight line names the destination: Wanderer's travel card leaves it the title, keeps the fade and the camera)
 		takes = { flightCard = function()
 			local settings = ns.Settings()
@@ -375,7 +377,22 @@ function ns.Init()
 			Check("atlas", L.ATLAS_OPTION, L.ATLAS_OPTION_DESC, ns.Changed)
 			Check("atlasOthers", L.ATLAS_OTHERS_OPTION, L.ATLAS_OTHERS_OPTION_DESC, ns.AtlasRefresh)
 			-- (offered only with a gathering trade: asked again each time the page is laid out; the saved value is kept)
-			Check("gather", L.ATLAS_GATHER_OPTION, L.ATLAS_GATHER_OPTION_DESC, ns.GatherChanged).hidden = function() return not ns.GatherAvailable() end
+			local gatherRow = Check("gather", L.ATLAS_GATHER_OPTION, L.ATLAS_GATHER_OPTION_DESC, ns.GatherChanged)
+			local function NoTrade() return not ns.GatherAvailable() end
+			gatherRow.hidden = NoTrade
+			-- (what the minimap's gathering spots do, under the one switch: nothing to set without a gathering trade)
+			if o.Slider then
+				local gatherOn = o.IsOn("maps", "gather")
+				for _, row in ipairs({
+					o.Slider("MAPS_GATHER_FREE", L.GATHER_FREE, "maps.gatherFree", L.GATHER_PIXELS, ns.RefreshMinimap),
+					o.Slider("MAPS_GATHER_NEAR", L.GATHER_NEAR, "maps.gatherNear", L.DISTANCE, ns.RefreshMinimap),
+					o.Slider("MAPS_GATHER_MOST", L.GATHER_MOST, "maps.gatherMost", "%d", ns.RefreshMinimap),
+					o.Slider("MAPS_GATHER_RESPAWN", L.GATHER_RESPAWN, "maps.gatherRespawn", L.GATHER_MINUTES, ns.RefreshMinimap),
+				}) do
+					o.Under(row, gatherRow, gatherOn).hidden = NoTrade
+				end
+			end
+			o.Under(o.Checkbox("maps", "gatherEmpty", L.GATHER_EMPTY_OPTION, L.GATHER_EMPTY_OPTION_DESC), gatherRow, o.IsOn("maps", "gather")).hidden = NoTrade
 			Check("world", L.WORLD_OPTION, L.WORLD_OPTION_DESC, ns.RefreshWorld)
 			Check("unexplored", L.UNEXPLORED_OPTION, L.UNEXPLORED_OPTION_DESC, ns.RefreshWorld)
 			Check("explored", L.EXPLORED_OPTION, L.EXPLORED_OPTION_DESC, ns.RefreshWorld)
@@ -398,6 +415,7 @@ function ns.Init()
 			return W.Print(L.ATLAS_DUMP_DONE)
 		end
 		if text:find("^%s*atlas") then return ns.AtlasToggle() end
+		if text:find("^%s*tour") then return ns.GatherTourToggle() end
 		ns.Toggle()
 	end
 	ns.OnChanged(Draw)
@@ -411,6 +429,7 @@ function ns.Init()
 	ns.InitArrow()
 	ns.InitMinimap()
 	ns.InitGather()
+	if ns.InitGatherAssist then ns.InitGatherAssist() end
 	ns.InitAtlas()
 	local events = CreateFrame("Frame")
 	for _, event in ipairs({ "QUEST_TURNED_IN", "QUEST_ACCEPTED" }) do pcall(events.RegisterEvent, events, event) end

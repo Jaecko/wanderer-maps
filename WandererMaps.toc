@@ -44,3 +44,4 @@ Atlas.lua
 AtlasContent.lua
 Others.lua
 Gather.lua
+GatherAssist.lua
