@@ -278,6 +278,11 @@ end
 
 local DOT, DOT_TINT = ns.GATHER_DOT, ns.GATHER_TINT
 local BACK_TINT = { 1, 0.82, 0.35 }
+-- The dark ring behind every mark (pixels wider than the mark, its opacity) and the opacity of each state, read on snow
+-- as well as on dark ground: possible < perhaps back < confirmed, seen empty the quietest.
+local RING_EXTRA = 4
+ns.GATHER_RING_ALPHA = 0.55
+ns.GATHER_ALPHA = { possible = 0.72, possibleFar = 0.45, back = 0.8, empty = 0.4, confirmed = 0.95, confirmedFar = 0.7 }
 
 -- A pin dressed for a place and its state: the real icon for a confirmed one, a pale dot for the others.
 function ns.GatherDress(pin, spot, state, alpha)
@@ -286,20 +291,24 @@ function ns.GatherDress(pin, spot, state, alpha)
 		pin.look = look
 		if state == "confirmed" then
 			pin:SetSize(14, 14)
+			if pin.ring then pin.ring:SetSize(14 + RING_EXTRA, 14 + RING_EXTRA) end
 			pin.icon:SetTexture(ns.GATHER_ICONS[spot.kind])
 			pin.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 			pin.icon:SetVertexColor(1, 1, 1, 1)
 			pin.icon:SetDesaturated(not spot.reachable)
 		else
 			local tint = state == "back" and BACK_TINT or DOT_TINT[spot.kind] or DOT_TINT.herb
-			pin:SetSize(state == "back" and 7 or (state == "empty" and 4 or 5), state == "back" and 7 or (state == "empty" and 4 or 5))
+			local size = state == "back" and 8 or (state == "empty" and 5 or 6)
+			pin:SetSize(size, size)
+			if pin.ring then pin.ring:SetSize(size + RING_EXTRA, size + RING_EXTRA) end
 			pin.icon:SetTexture(DOT)
 			pin.icon:SetTexCoord(0, 1, 0, 1)
 			pin.icon:SetVertexColor(tint[1], tint[2], tint[3], 1)
 			pin.icon:SetDesaturated(false)
 		end
 	end
-	local base = state == "confirmed" and (spot.reachable and 0.95 or 0.6) or state == "back" and 0.7 or state == "empty" and 0.28 or (spot.reachable and 0.55 or 0.3)
+	local A = ns.GATHER_ALPHA
+	local base = state == "confirmed" and (spot.reachable and A.confirmed or A.confirmedFar) or state == "back" and A.back or state == "empty" and A.empty or (spot.reachable and A.possible or A.possibleFar)
 	pin:SetAlpha(base * alpha)
 	local words = ("%s (%s %d)"):format(spot.name or "?", spot.job or "", spot.skill or 0)
 	local state_words = state == "confirmed" and L.GATHER_STATE_CONFIRMED or state == "back" and L.GATHER_STATE_BACK or state == "empty" and L.GATHER_STATE_EMPTY

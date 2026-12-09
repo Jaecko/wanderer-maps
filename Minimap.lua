@@ -251,6 +251,12 @@ local function NewGatherPin()
 	pin.icon = pin:CreateTexture(nil, "ARTWORK")
 	pin.icon:SetAllPoints()
 	pin.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	-- (a thin dark ring a little wider than the mark, so it reads on snow or sand: GatherDress sizes it)
+	pin.ring = pin:CreateTexture(nil, "BACKGROUND")
+	pin.ring:SetPoint("CENTER")
+	pin.ring:SetColorTexture(0, 0, 0, ns.GATHER_RING_ALPHA)
+	local skin = W and W.Skin
+	if not (skin and skin.RoundMask and skin.RoundMask(pin, pin.ring)) then pin.ring:Hide() end
 	gatherPins[#gatherPins + 1] = pin
 	return pin
 end

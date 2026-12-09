@@ -39,7 +39,8 @@ local DOT_GAP = 12
 local GRID_WIDE = 333 -- the zones' grid: cells across a map
 local ZONE_REACH, ZONE_LEVEL = 16, 0.31 -- how far a pack of creatures counts (cells), the height where a zone stops
 local ZONE_COLOR = { 0.25, 0.55, 1 } -- the blue of the game's own quest areas
-local ZONE_FILL, ZONE_FILL_CHOSEN = 0.2, 0.36 -- the blue inside the zones
+local ZONE_FILL, ZONE_FILL_CHOSEN = 0.3, 0.46 -- the blue inside the zones (seen on snow too)
+local SHADOW_ALPHA, SHADOW_EXTRA = 0.6, 2.4 -- the dark line under each light one (and how much wider, in pixels)
 -- A creature's habitat (Wanderer Bestiary): the same soft zones, in the red of enemies, a clear red edge.
 local HABITAT_COLOR, HABITAT_EDGE = { 0.86, 0.24, 0.2 }, { 1, 0.5, 0.42 }
 local HABITAT_FILL = 0.24
@@ -668,6 +669,18 @@ local function Dress(pin, data)
 		if (data.file or POI_FLAG):find("Icons\\") then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
 	end
 	if data.faded then icon:SetDesaturated(true) end
+	-- (a gathering spot: a thin dark ring behind it, so it reads on snow as well as on dark ground)
+	if data.gatherKind and not pin.ring and Skin and Skin.RoundMask then
+		pin.ring = pin:CreateTexture(nil, "BACKGROUND")
+		pin.ring:SetPoint("CENTER")
+		pin.ring:SetColorTexture(0, 0, 0, ns.GATHER_RING_ALPHA or 0.55)
+		if not Skin.RoundMask(pin, pin.ring) then pin.ring:Hide() pin.ring.noMask = true end
+	end
+	if pin.ring then
+		local on = data.gatherKind and not pin.ring.noMask
+		pin.ring:SetShown(on and true or false)
+		if on then pin.ring:SetSize(size + 4, size + 4) end
+	end
 	-- (one quest chosen: its marks stand out, the others step back; a quest to hand in stays plain to see)
 	local other = data.kind == "objective" and not data.turnIn and chosen ~= nil and chosen.quest ~= nil and chosen.quest ~= data.quest
 	pin:SetAlpha(data.alpha or (data.faded and 0.65 or other and 0.35 or 1))
@@ -1016,6 +1029,8 @@ local function DrawOutline(fieldKey, used, picked)
 					if not line then
 						line = ui.world:CreateLine(nil, "ARTWORK", nil, 3)
 						ui.zoneLines[used] = line
+						-- (a dark line under the light one, so the outline reads on a pale ground as well as a dark one)
+						line.shadow = ui.world:CreateLine(nil, "ARTWORK", nil, 2)
 					end
 					local from, to = sides[pair:sub(1, 1)], sides[pair:sub(2, 2)]
 					if zones.habitat then
@@ -1027,6 +1042,14 @@ local function DrawOutline(fieldKey, used, picked)
 					line:SetStartPoint("TOPLEFT", ui.world, (from[1] + 0.5) * cellWide, -(from[2] + 0.5) * cellTall)
 					line:SetEndPoint("TOPLEFT", ui.world, (to[1] + 0.5) * cellWide, -(to[2] + 0.5) * cellTall)
 					line:Show()
+					local shadow = line.shadow
+					if shadow then
+						shadow:SetColorTexture(0, 0, 0, SHADOW_ALPHA * alpha)
+						shadow:SetThickness(thickness + SHADOW_EXTRA / ns.AtlasScale())
+						shadow:SetStartPoint("TOPLEFT", ui.world, (from[1] + 0.5) * cellWide, -(from[2] + 0.5) * cellTall)
+						shadow:SetEndPoint("TOPLEFT", ui.world, (to[1] + 0.5) * cellWide, -(to[2] + 0.5) * cellTall)
+						shadow:Show()
+					end
 				end
 			end
 		end
@@ -1041,9 +1064,11 @@ end
 -- quest (gameDrawn says which the game has).
 local shapesDrawn, DrawShapes, GameQuestAt
 do
-local SHAPE_FILL, SHAPE_EDGE = 50, 150 -- (0 to 255) the quests of the map
-local SHAPE_FILL_TOP, SHAPE_EDGE_TOP = 100, 255 -- the quest chosen or followed
-local function MakeShape(fill, edge)
+local SHAPE_FILL, SHAPE_EDGE = 85, 215 -- (0 to 255) the quests of the map
+local SHAPE_FILL_TOP, SHAPE_EDGE_TOP = 135, 255 -- the quest chosen or followed
+local SHAPE_SCALAR, SHAPE_SCALAR_TOP = 1.5, 2.2 -- (the thickness of the edge: 1 was the game's own)
+local SHADE_FILL, SHADE_EDGE, SHADE_SCALAR = 40, 190, 3 -- the dark shape under all of them: a veil and a wide dark edge
+local function MakeShape(fill, edge, scalar, dark)
 	local ok, made = pcall(CreateFrame, "QuestPOIFrame", nil, ui.world)
 	if not (ok and made and made.DrawBlob) then return false end
 	made:SetAllPoints(ui.world)
@@ -1052,16 +1077,30 @@ local function MakeShape(fill, edge)
 	Safe(made.SetBorderTexture, made, "Interface\\WorldMap\\UI-QuestBlob-Outside")
 	Safe(made.SetFillAlpha, made, fill)
 	Safe(made.SetBorderAlpha, made, edge)
-	Safe(made.SetBorderScalar, made, 1)
+	Safe(made.SetBorderScalar, made, scalar)
+	if dark then
+		-- (only worth having when the game lets this frame be darkened: a wide light edge under would do harm)
+		if not made.SetVertexColor then return false end
+		Safe(made.SetVertexColor, made, 0, 0, 0)
+	end
 	return made
 end
 
 function DrawShapes()
 	if ui.shape == nil then
-		ui.shape = MakeShape(SHAPE_FILL, SHAPE_EDGE)
-		ui.shapeTop = ui.shape and MakeShape(SHAPE_FILL_TOP, SHAPE_EDGE_TOP) or false
-		-- (over the others: the same layer, made after)
-		if ui.shapeTop and ui.shape.GetFrameLevel then Safe(ui.shapeTop.SetFrameLevel, ui.shapeTop, ui.shape:GetFrameLevel() + 1) end
+		-- (the dark one first, under the others: the same layer, each made after the last)
+		ui.shapeShade = MakeShape(SHADE_FILL, SHADE_EDGE, SHADE_SCALAR, true)
+		ui.shape = MakeShape(SHAPE_FILL, SHAPE_EDGE, SHAPE_SCALAR)
+		ui.shapeTop = ui.shape and MakeShape(SHAPE_FILL_TOP, SHAPE_EDGE_TOP, SHAPE_SCALAR_TOP) or false
+		local level = ui.shape and ui.shape.GetFrameLevel and ui.shape:GetFrameLevel()
+		if level then
+			if ui.shapeShade then
+				Safe(ui.shapeShade.SetFrameLevel, ui.shapeShade, level)
+				level = level + 1
+				Safe(ui.shape.SetFrameLevel, ui.shape, level)
+			end
+			if ui.shapeTop then Safe(ui.shapeTop.SetFrameLevel, ui.shapeTop, level + 1) end
+		end
 	end
 	wipe(gameDrawn)
 	if not ui.shape then return end
@@ -1079,7 +1118,10 @@ function DrawShapes()
 	end
 	-- (drawn again each time: the game's shape shrinks as the quest goes on)
 	shapesDrawn = tostring(map) .. ":" .. table.concat(base, ",") .. "|" .. table.concat(top, ",")
-	for _, set in ipairs({ { ui.shape, base }, { ui.shapeTop, top } }) do
+	local both = {}
+	for _, id in ipairs(base) do both[#both + 1] = id end
+	for _, id in ipairs(top) do both[#both + 1] = id end
+	for _, set in ipairs({ { ui.shapeShade, both }, { ui.shape, base }, { ui.shapeTop, top } }) do
 		local shape = set[1]
 		if shape then
 			Safe(shape.DrawNone, shape)
@@ -1111,7 +1153,7 @@ function ns.AtlasDrawZones()
 	if not zones then
 		zonesDrawn = nil
 		ui.zonePool:ReleaseAll()
-		for _, line in ipairs(ui.zoneLines) do line:Hide() end
+		for _, line in ipairs(ui.zoneLines) do line:Hide() if line.shadow then line.shadow:Hide() end end
 		return
 	end
 	local picked = not zones.habitat and chosen and chosen.quest or nil
@@ -1127,7 +1169,10 @@ function ns.AtlasDrawZones()
 	for fieldKey, quest in pairs(zones.fieldQuest) do
 		if picked and quest == picked and not gameDrawn[quest] then used = DrawOutline(fieldKey, used, picked) end
 	end
-	for at = used + 1, #ui.zoneLines do ui.zoneLines[at]:Hide() end
+	for at = used + 1, #ui.zoneLines do
+		ui.zoneLines[at]:Hide()
+		if ui.zoneLines[at].shadow then ui.zoneLines[at].shadow:Hide() end
+	end
 end
 
 -- A zone under the mouse says whose it is.

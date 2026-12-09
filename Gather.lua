@@ -94,12 +94,12 @@ local function Mark(spot, state, around, map)
 	if state == "confirmed" or state == "taken" or state == "back" then
 		data.file, data.coords, data.size = ICONS[spot.kind], { 0.08, 0.92, 0.08, 0.92 }, state == "confirmed" and 16 or 13
 		data.faded = state ~= "confirmed" or not spot.reachable
-		data.alpha = state == "confirmed" and (spot.reachable and 1 or 0.6) or (state == "taken" and 0.4 or 0.6)
+		data.alpha = state == "confirmed" and (spot.reachable and 1 or 0.75) or (state == "taken" and 0.4 or 0.8)
 		data.least = state ~= "confirmed" and not around and ZOOM_NEAR or nil
 	else
 		local tint = DOT_TINT[spot.kind] or DOT_TINT.herb
 		data.file, data.size, data.tint = DOT, state == "empty" and 5 or 6, { tint[1], tint[2], tint[3], 1 }
-		data.alpha = state == "empty" and 0.28 or (spot.reachable and 0.55 or 0.3)
+		data.alpha = state == "empty" and 0.4 or (spot.reachable and 0.72 or 0.45)
 		data.least = not around and ZOOM_NEAR or nil
 	end
 	return data
