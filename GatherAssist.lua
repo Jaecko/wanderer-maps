@@ -17,13 +17,13 @@ local U = W and W.Util
 local Safe, Clean = U and U.Safe, U and U.Clean
 
 local DEFAULTS = { gatherFree = 22, gatherNear = 30, gatherMost = 15, gatherRespawn = 10, gatherEmpty = true }
-local MERGE = 9 -- yards: a gathering this close to a known place is that place (not wider: the second node of a cluster is its own)
+local MERGE = 7 -- yards: a gathering strictly closer than this to a known place is that place (not wider: the second node of a cluster is its own)
 local DEDUPE = 8 -- yards: two places this close are one stop of a tour
 local EMPTY_SECONDS = 300 -- a place seen empty stays pale this long
 local BACK_FACTOR = 6 -- after the hidden time, "perhaps back" lasts this many times as long, then the timer is forgotten
 local ORE_FACTOR = 2 -- veins come back later than herbs
 local CAPS = { seen = 4000, taken = 400, empty = 300, places = 800 }
-local SOFT_RANGE, SOFT_DWELL, SOFT_CONE = 5, 1, 0.6 -- yards, seconds, radians: how close, how long and how squarely you face it
+local SOFT_RANGE, SOFT_DWELL, SOFT_CONE = 4, 2, 0.6 -- yards, seconds, radians: how close, how long and how squarely you face it
 local TOUR_MOST = 24 -- the stops of a tour
 local EDGE_SHARE = 0.9 -- (the minimap: nothing past this share of its radius, never glued to the edge)
 -- The spells of a gathering (the ranks of Herb Gathering and of Mining); others are found by the name of these.
@@ -193,7 +193,7 @@ function ns.GatherHarvested(item, at)
 			if spot.item == item and (w[3] == nil or at.instance == nil or w[3] == at.instance) then
 				local squared = (w[1] - at.wx) ^ 2 + (w[2] - at.wy) ^ 2
 				-- (a place already taken is not the one gathered now)
-				if squared <= bestSquared and ns.GatherState(spot, now) ~= "taken" then best, bestSquared = spot, squared end
+				if squared < bestSquared and ns.GatherState(spot, now) ~= "taken" then best, bestSquared = spot, squared end
 			end
 		end
 	end
@@ -374,7 +374,9 @@ end
 
 -- The soft interaction offered a thing (or nothing): what it offered only counts once it has offered something.
 local function OnSoft(_, now)
-	if now ~= nil then softSeen = true end
+	-- (a thing to gather, a game object: a creature or a door offered says nothing of a node out of reach)
+	local guid = Clean(now)
+	if type(guid) == "string" and guid:find("^GameObject") then softSeen = true end
 	held, heldKey = 0, nil
 end
 
