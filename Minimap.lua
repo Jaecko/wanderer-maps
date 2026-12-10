@@ -19,7 +19,8 @@ local STEP = 0.1 -- seconds between two looks
 local EDGE = 8 -- pixels kept from the minimap's edge
 local PIN, DOT, NOTE = 16, 4, 14
 local GATHER, GATHER_STEP = 14, 0.22 -- a spot's pin, and the seconds between two looks at the spots (the others look every 0.1)
-local NOTE_ALPHA = 0.8
+-- (the notes and the dotted leg lie over the game's own blips, which they cannot be put under: lighter, so a blip shows through)
+local NOTE_ALPHA, DOT_ALPHA = 0.6, 0.55
 -- The minimap's reach in yards by zoom level (the game's own values), outdoors and indoors.
 local RADII = { outdoor = { 233.33, 200, 166.67, 133.33, 100, 66.67 }, indoor = { 150, 120, 90, 60, 40, 25 } }
 
@@ -150,7 +151,7 @@ local function Dot(index)
 	if dot then return dot end
 	dot = overlay:CreateTexture(nil, "ARTWORK")
 	dot:SetSize(DOT, DOT)
-	dot:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.8)
+	dot:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], DOT_ALPHA)
 	dots[index] = dot
 	return dot
 end
@@ -242,21 +243,19 @@ local function Notes(at)
 end
 
 -- The herbs and veins of your trades around you (Gather.lua, GatherAssist.lua): the few nearest ones worth showing, by
--- what is known of each (a real icon only where you gathered; a small pale dot for the data's word alone), none in the
+-- what is known of each (a hollow ring, bolder where you gathered: the game's own blip shows through it), none in the
 -- clear circle around your arrow nor close enough to hide the game's own tracking, and none against the edge.
 local function NewGatherPin()
 	local pin = CreateFrame("Frame", nil, overlay)
-	Named(pin)
+	-- (no mouse: the game's own blip below keeps its tip; GatherDress sets the ring's size and tint)
 	pin:SetSize(GATHER, GATHER)
 	pin.icon = pin:CreateTexture(nil, "ARTWORK")
 	pin.icon:SetAllPoints()
-	pin.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	-- (a thin dark ring a little wider than the mark, so it reads on snow or sand: GatherDress sizes it)
+	-- (a dark ring a little wider, behind it: it reads on snow or sand)
 	pin.ring = pin:CreateTexture(nil, "BACKGROUND")
 	pin.ring:SetPoint("CENTER")
-	pin.ring:SetColorTexture(0, 0, 0, ns.GATHER_RING_ALPHA)
-	local skin = W and W.Skin
-	if not (skin and skin.RoundMask and skin.RoundMask(pin, pin.ring)) then pin.ring:Hide() end
+	pin.ring:SetTexture(ns.GATHER_RING)
+	pin.ring:SetVertexColor(0, 0, 0, ns.GATHER_RING_ALPHA)
 	gatherPins[#gatherPins + 1] = pin
 	return pin
 end

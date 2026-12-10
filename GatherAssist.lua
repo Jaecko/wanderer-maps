@@ -276,36 +276,35 @@ end
 
 -- The minimap's pins ------------------------------------------------------------------------------------------------
 
-local DOT, DOT_TINT = ns.GATHER_DOT, ns.GATHER_TINT
-local BACK_TINT = { 1, 0.82, 0.35 }
--- The dark ring behind every mark (pixels wider than the mark, its opacity) and the opacity of each state, read on snow
--- as well as on dark ground: possible < perhaps back < confirmed, seen empty the quietest.
-local RING_EXTRA = 4
+local DOT_TINT = ns.GATHER_TINT
+local BACK_TINT, FAR_TINT = { 1, 0.82, 0.35 }, { 0.62, 0.62, 0.62 }
+-- On the minimap the game draws its own blips for the herbs and veins its tracking finds, and a frame of ours always
+-- lies over them (a child of the minimap is drawn after the minimap's own picture, and one below it would be hidden by
+-- the map). So a mark of ours is a thin hollow ring: its hole (78 percent of its width, 14 pixels at least) lets a blip
+-- of the game show whole, the mark standing round it; with no blip, the ring still says where to go. The state shows in
+-- the width and the opacity (confirmed bolder, seen empty the quietest), the kind in the tint (the real icons stay on
+-- the atlas). The pins take no mouse, so the game's own tip for its blip still shows. A dark ring a pixel wider outside
+-- it keeps it readable on snow or sand.
+ns.GATHER_RING = "Interface\\AddOns\\WandererMaps\\Media\\GatherRing"
+ns.GATHER_RING_HOLE = 0.78
+local RING_SIZE = { confirmed = 22, back = 20, possible = 18, empty = 18 }
+local RING_EXTRA = 2
 ns.GATHER_RING_ALPHA = 0.55
-ns.GATHER_ALPHA = { possible = 0.72, possibleFar = 0.45, back = 0.8, empty = 0.4, confirmed = 0.95, confirmedFar = 0.7 }
+ns.GATHER_ALPHA = { possible = 0.6, possibleFar = 0.4, back = 0.7, empty = 0.35, confirmed = 0.9, confirmedFar = 0.65 }
 
--- A pin dressed for a place and its state: the real icon for a confirmed one, a pale dot for the others.
+-- A pin dressed for a place and its state: a ring (see above) tinted by the kind, sized and faded by the state.
 function ns.GatherDress(pin, spot, state, alpha)
 	local look = state .. ":" .. tostring(spot.kind) .. ":" .. tostring(spot.reachable)
 	if pin.look ~= look then
 		pin.look = look
-		if state == "confirmed" then
-			pin:SetSize(14, 14)
-			if pin.ring then pin.ring:SetSize(14 + RING_EXTRA, 14 + RING_EXTRA) end
-			pin.icon:SetTexture(ns.GATHER_ICONS[spot.kind])
-			pin.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-			pin.icon:SetVertexColor(1, 1, 1, 1)
-			pin.icon:SetDesaturated(not spot.reachable)
-		else
-			local tint = state == "back" and BACK_TINT or DOT_TINT[spot.kind] or DOT_TINT.herb
-			local size = state == "back" and 8 or (state == "empty" and 5 or 6)
-			pin:SetSize(size, size)
-			if pin.ring then pin.ring:SetSize(size + RING_EXTRA, size + RING_EXTRA) end
-			pin.icon:SetTexture(DOT)
-			pin.icon:SetTexCoord(0, 1, 0, 1)
-			pin.icon:SetVertexColor(tint[1], tint[2], tint[3], 1)
-			pin.icon:SetDesaturated(false)
-		end
+		local size = RING_SIZE[state] or RING_SIZE.possible
+		local tint = state == "back" and BACK_TINT or not spot.reachable and FAR_TINT or DOT_TINT[spot.kind] or DOT_TINT.herb
+		pin:SetSize(size, size)
+		if pin.ring then pin.ring:SetSize(size + RING_EXTRA, size + RING_EXTRA) end
+		pin.icon:SetTexture(ns.GATHER_RING)
+		pin.icon:SetTexCoord(0, 1, 0, 1)
+		pin.icon:SetVertexColor(tint[1], tint[2], tint[3], 1)
+		pin.icon:SetDesaturated(false)
 	end
 	local A = ns.GATHER_ALPHA
 	local base = state == "confirmed" and (spot.reachable and A.confirmed or A.confirmedFar) or state == "back" and A.back or state == "empty" and A.empty or (spot.reachable and A.possible or A.possibleFar)
