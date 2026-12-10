@@ -644,7 +644,12 @@ local function DrawButton(ui)
 	if not button then
 		if not (want and skin and skin.SmallButton) then return end
 		button = skin.SmallButton(ui.clip, L.GATHER_TOUR, function() ns.GatherTourToggle(ns.AtlasMap()) ns.GatherAtlasDraw() end, L.GATHER_TOUR_DESC)
-		button:SetPoint("TOPRIGHT", ui.clip, "TOPRIGHT", -8, -8)
+		-- (beside the zoom buttons, never over them: the row of the map's commands grows to the left with the label)
+		if ui.zoomBox then
+			button:SetPoint("RIGHT", ui.zoomBox, "LEFT", -6, 0)
+		else
+			button:SetPoint("TOPRIGHT", ui.clip, "TOPRIGHT", -8, -8)
+		end
 		button:SetFrameLevel(ui.clip:GetFrameLevel() + 30)
 		ui.gatherTour = button
 	end

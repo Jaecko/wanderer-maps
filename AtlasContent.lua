@@ -797,6 +797,9 @@ function ns.AtlasPlacePins()
 	DrawRouteDots()
 	ns.AtlasPlaceZones()
 	ns.AtlasMoveMarks()
+	-- (the zones sit on the canvas and follow it; their thickness and the game's own shapes are made for the scale)
+	ns.AtlasRescaleZones()
+	ns.AtlasShapesRedraw(true)
 end
 
 -- The pins of this map, drawn again.
@@ -1039,6 +1042,7 @@ local function DrawOutline(fieldKey, used, picked)
 					else
 						line:SetColorTexture(ZONE_COLOR[1] + 0.25, ZONE_COLOR[2] + 0.25, 1, alpha)
 					end
+					line.base = isChosen and LINE_WIDTH_CHOSEN or LINE_WIDTH
 					line:SetThickness(thickness)
 					line:SetStartPoint("TOPLEFT", ui.world, (from[1] + 0.5) * cellWide, -(from[2] + 0.5) * cellTall)
 					line:SetEndPoint("TOPLEFT", ui.world, (to[1] + 0.5) * cellWide, -(to[2] + 0.5) * cellTall)
@@ -1122,7 +1126,19 @@ function DrawShapes()
 	local both = {}
 	for _, id in ipairs(base) do both[#both + 1] = id end
 	for _, id in ipairs(top) do both[#both + 1] = id end
-	for _, set in ipairs({ { ui.shapeShade, both }, { ui.shape, base }, { ui.shapeTop, top } }) do
+	ui.shapeSets = { map = map, { ui.shapeShade, both }, { ui.shape, base }, { ui.shapeTop, top } }
+	ns.AtlasShapesRedraw()
+end
+
+-- The game's frames make their drawing for the size they have on the screen: set again at every step of a zoom, as the
+-- game's own map does (a pan moves the frame with the canvas, nothing to do). Nothing is done when no scale moved.
+function ns.AtlasShapesRedraw(onlyIfMoved)
+	local scale = ns.AtlasScale()
+	if onlyIfMoved and (scale == ui.shapeScale or not ui.shapeSets) then return end
+	ui.shapeScale = scale
+	if not ui.shapeSets then return end
+	local map = ui.shapeSets.map
+	for _, set in ipairs(ui.shapeSets) do
 		local shape = set[1]
 		if shape then
 			Safe(shape.DrawNone, shape)
@@ -1158,7 +1174,7 @@ function ns.AtlasDrawZones()
 		return
 	end
 	local picked = not zones.habitat and chosen and chosen.quest or nil
-	local now = zones.signature .. ":" .. tostring(picked) .. ":" .. math.floor(ns.AtlasScale() * 100) .. ":" .. tostring(next(gameDrawn) and shapesDrawn)
+	local now = zones.signature .. ":" .. tostring(picked) .. ":" .. tostring(next(gameDrawn) and shapesDrawn)
 	if now == zonesDrawn then return end
 	zonesDrawn = now
 	DrawFill(picked)
@@ -1173,6 +1189,24 @@ function ns.AtlasDrawZones()
 	for at = used + 1, #ui.zoneLines do
 		ui.zoneLines[at]:Hide()
 		if ui.zoneLines[at].shadow then ui.zoneLines[at].shadow:Hide() end
+	end
+	ui.zoneLinesUsed = used
+	ns.AtlasRescaleZones(true)
+end
+
+-- The outlines keep their thickness on the screen whatever the zoom (the zones themselves sit on the canvas that
+-- scales: they follow it by themselves, at every step). Only the thickness is set again, and only when the scale moved.
+function ns.AtlasRescaleZones(force)
+	local scale = ns.AtlasScale()
+	if not force and scale == ui.zoneScale then return end
+	ui.zoneScale = scale
+	if not (ui and ui.zoneLines) then return end
+	for at = 1, ui.zoneLinesUsed or #ui.zoneLines do
+		local line = ui.zoneLines[at]
+		if line.base and line:IsShown() then
+			line:SetThickness(line.base / scale)
+			if line.shadow then line.shadow:SetThickness((line.base + SHADOW_EXTRA) / scale) end
+		end
 	end
 end
 
@@ -2906,6 +2940,7 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 
 	-- On the map: the zoom, where the mouse is.
 	local zoomBox = CreateFrame("Frame", nil, window)
+	ui.zoomBox = zoomBox
 	zoomBox:SetSize(78, 26)
 	zoomBox:SetPoint("TOPRIGHT", ui.clip, "TOPRIGHT", -6, -6)
 	zoomBox:SetFrameLevel(ui.overlay:GetFrameLevel() + 90)
