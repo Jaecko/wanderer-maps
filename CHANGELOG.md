@@ -1,8 +1,12 @@
 # Wanderer Maps 1.3.63
 
+### New
+- Atlas: when Spoken has a voice for the quest chosen in the journal, a small speaker beside its title reads it aloud (click again to stop). Needs Wanderer 1.4.125 for the button; without it, nothing changes.
+
 ### Fixed
 - Atlas: the quest areas (the game's own shapes and the outlines) now follow the map at every step of a zoom, instead of staying behind and jumping into place when the movement ends. The outlines keep the same thickness on screen at any zoom, and dragging the map moves everything with it.
 - Atlas: the gathering tour button no longer sits under the zoom buttons; it is placed beside them and grows to the left with its label.
+- Atlas: the quest area drawn by the game is now right from the first image when the atlas opens (it was drawn before its frame had a size, then off to a corner until the next zoom); it is also drawn again when the window or its scale changes.
 
 # Wanderer Maps 1.3.62
 

@@ -1077,6 +1077,8 @@ local function MakeShape(fill, edge, scalar, dark)
 	local ok, made = pcall(CreateFrame, "QuestPOIFrame", nil, ui.world)
 	if not (ok and made and made.DrawBlob) then return false end
 	made:SetAllPoints(ui.world)
+	-- (its layout comes after the first drawing in a window just opened: looked at again when its size comes)
+	if made.HookScript then made:HookScript("OnSizeChanged", function() if ui and ui.shapeSets then ui.shapeSettle = math.max(ui.shapeSettle or 0, 3) end end) end
 	made:EnableMouse(false)
 	Safe(made.SetFillTexture, made, "Interface\\WorldMap\\UI-QuestBlob-Inside")
 	Safe(made.SetBorderTexture, made, "Interface\\WorldMap\\UI-QuestBlob-Outside")
@@ -1130,24 +1132,51 @@ function DrawShapes()
 	ns.AtlasShapesRedraw()
 end
 
--- The game's frames make their drawing for the size they have on the screen: set again at every step of a zoom, as the
--- game's own map does (a pan moves the frame with the canvas, nothing to do). Nothing is done when no scale moved.
+-- The game's frames make their drawing for the size and the scale they have on the screen: set again at every step of a
+-- zoom, as the game's own map does (a pan moves the frame with the canvas, nothing to do), and once the frame's layout
+-- is settled: a frame drawn before it has its size (a window just opened) would draw for another size. Nothing is done
+-- when no scale moved (onlyIfMoved).
+local function ShapeLook()
+	local shape = ui.shape
+	if not (shape and shape.GetWidth) then return "none", true end
+	local wide, tall = shape:GetWidth(), shape:GetHeight()
+	local scale = shape.GetEffectiveScale and shape:GetEffectiveScale() or 1
+	return ("%s:%s:%s"):format(tostring(wide), tostring(tall), tostring(scale)), (wide or 0) > 1 and (tall or 0) > 1
+end
+
 function ns.AtlasShapesRedraw(onlyIfMoved)
 	local scale = ns.AtlasScale()
 	if onlyIfMoved and (scale == ui.shapeScale or not ui.shapeSets) then return end
 	ui.shapeScale = scale
 	if not ui.shapeSets then return end
+	local look, ready = ShapeLook()
+	-- (the next frames look again: the layout may only come at the end of this one)
+	ui.shapeSettle = ready and 3 or 240
+	ui.shapeLook = look
 	local map = ui.shapeSets.map
 	for _, set in ipairs(ui.shapeSets) do
 		local shape = set[1]
 		if shape then
 			Safe(shape.DrawNone, shape)
-			if map then
+			if map and ready then
 				Safe(shape.SetMapID, shape, map)
 				for _, id in ipairs(set[2]) do Safe(shape.DrawBlob, shape, id, true) end
 			end
 		end
 	end
+end
+
+-- Each frame of the atlas, for a few frames after a drawing only: drawn again when the frames' size or scale is not
+-- the one it was made for. Nothing runs once settled.
+function ns.AtlasShapesSettle()
+	if not (ui and ui.shapeSettle) then return end
+	local look, ready = ShapeLook()
+	if ready and look ~= ui.shapeLook then
+		ui.shapeScale = nil
+		return ns.AtlasShapesRedraw()
+	end
+	ui.shapeSettle = ui.shapeSettle - 1
+	if ui.shapeSettle <= 0 then ui.shapeSettle = nil end
 end
 
 -- The quest of the game's shape under a point of the map (0 to 1), nil when none or when the frame cannot say.
@@ -1530,6 +1559,7 @@ local function ClearPanel()
 	ui.chip:Set(nil)
 	ui.chip2:Set(nil)
 	for _, button in ipairs({ ui.goButton, ui.addButton, ui.noteButton, ui.removeButton, ui.openButton, ui.backButton, ui.shareButton, ui.abandonButton, ui.rewards, ui.journal, ui.mapList }) do button:Hide() end
+	if ui.voice then ui.voice:Hide() end
 end
 
 -- Followed in your objectives list (the game's own watch list, Wanderer Quests' list too): a box to tick, as in the
@@ -2116,6 +2146,7 @@ local function DrawChosen()
 		end
 		ui.about:SetText(table.concat(lines, "\n"))
 		ui.objectives:SetText(QuestText(data.quest))
+		if ui.voice then ui.voice:Refresh() end
 		DrawRewards(data.quest)
 		if not data.noPlace then place = { map = ns.AtlasMap(), x = data.x, y = data.y, title = data.title } end
 		local quests = _G.WandererQuests
@@ -2854,6 +2885,11 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	ui.chip, ui.chip2 = Skin.Chip(card), Skin.Chip(card)
 	ui.chip:SetPoint("TOPLEFT", ui.placeTitle, "BOTTOMLEFT", 0, -6)
 	ui.chip2:SetPoint("LEFT", ui.chip, "RIGHT", 5, 0)
+	-- Spoken reads the quest aloud (a core that has the button: Wanderer 1.4.125; nothing before it)
+	if Skin.SpokenButton then
+		ui.voice = Skin.SpokenButton(card, function() return chosen and chosen.kind == "quest" and chosen.quest or nil end, 16)
+		ui.voice:SetPoint("TOPRIGHT", ui.placeTitle, "BOTTOMRIGHT", 0, -3)
+	end
 	ui.about = Skin.Text(card, "GameTooltipTextSmall", "soft")
 	ui.about:SetPoint("TOPLEFT", ui.placeTitle, "BOTTOMLEFT", 0, -27)
 	ui.about:SetWidth(rightWidth)

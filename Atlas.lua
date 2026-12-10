@@ -483,6 +483,7 @@ local function Tick(_, elapsed)
 	Animate(elapsed)
 	PressMove()
 	PadMove(elapsed)
+	if ns.AtlasShapesSettle then ns.AtlasShapesSettle() end
 	followedAt = followedAt + elapsed
 	if followedAt >= FOLLOW_EVERY then
 		followedAt = 0
