@@ -40,6 +40,82 @@ local function Radius()
 	return (Clean(Safe(IsIndoors)) and RADII.indoor or RADII.outdoor)[zoom + 1] or RADII.outdoor[1]
 end
 
+-- What the eye sees of the minimap ----------------------------------------------------------------------------
+
+-- The share of the minimap's radius that shows (the core's soft mask hides the rim; 1 with the game's own mask) and
+-- the shape the game announces (square: a square is the limit).
+local function Visible()
+	local share = U and U.MinimapVisible and tonumber(U.MinimapVisible()) or 1
+	return math.max(0.1, math.min(1, share))
+end
+
+local function Reach(x, y)
+	local shape = _G.GetMinimapShape and Clean(Safe(_G.GetMinimapShape))
+	if shape == "SQUARE" then return math.max(math.abs(x), math.abs(y)) end
+	return math.sqrt(x * x + y * y)
+end
+
+-- A mark centred at x, y (pixels from the minimap's center) whose body reaches `extent` pixels all round: kept
+-- where it is when it fits the visible circle whole, else slid inward onto its inner edge (float) or nothing (nil:
+-- not drawn, no half mark over the game's background). half: the minimap's half width.
+local function Fit(x, y, extent, float, half)
+	if not (half and half > 0) then return x, y end
+	local allowed = half * Visible() - extent
+	if allowed <= 0 then return nil end
+	local d = Reach(x, y)
+	if d <= allowed then return x, y end
+	if not float then return nil end
+	return x * allowed / d, y * allowed / d
+end
+
+-- A pin's reach from its center: half its body, or its dark ring when it has one.
+local function Extent(pin)
+	local width = math.max(pin:GetWidth() or 0, pin:GetHeight() or 0)
+	if pin.ring and pin.ring.GetWidth then width = math.max(width, pin.ring:GetWidth() or 0) end
+	return width / 2
+end
+
+-- A pin HereBeDragons moves (it hands it to SetPoint at each move): checked right after, on our own pin only. It
+-- is slid in or hidden when it would stand outside the visible circle; hidden by us, shown again by the next move
+-- or by Refit when the circle grows back.
+local function Judge(pin, set, x, y)
+	local half = Minimap:GetWidth() / 2
+	pin.offX, pin.offY = x, y
+	local nx, ny = Fit(x, y, Extent(pin), pin.float, half)
+	if not nx then
+		pin.cut = true
+		pin:Hide()
+		return
+	end
+	pin.cut = nil
+	if nx ~= x or ny ~= y then
+		pin:ClearAllPoints()
+		set(pin, "CENTER", Minimap, "CENTER", nx, ny)
+	end
+end
+
+local function Hook(pin)
+	if pin.fitHooked then return end
+	pin.fitHooked = true
+	local set = pin.SetPoint
+	pin.SetPoint = function(self, point, relative, relativePoint, x, y)
+		set(self, point, relative, relativePoint, x, y)
+		if self.fitting and relative == Minimap and type(x) == "number" and type(y) == "number" then Judge(self, set, x, y) end
+	end
+	pin.SetPointRaw = set
+end
+
+-- The visible circle or the minimap's size changed: every pin of ours HereBeDragons holds is judged again where it was
+-- last put (the ones it hid for being out of reach stay hidden).
+local function Refit()
+	for pin in pairs(placed) do
+		if pin.offX and (pin.cut or pin:IsShown()) then
+			pin:Show()
+			Judge(pin, pin.SetPointRaw, pin.offX, pin.offY)
+		end
+	end
+end
+
 -- Pins handed to HereBeDragons ---------------------------------------------------------------------------------
 
 -- A pin handed to HereBeDragons at a world point (once: it moves the pin from then on). instance: the continent.
@@ -49,9 +125,11 @@ local function Place(pin, wx, wy, instance, edge)
 	if pin.placed then return true end
 	if not (HBD and wx and wy and instance) then return false end
 	pin:Hide()
+	Hook(pin)
+	pin.fitting, pin.float, pin.cut, pin.offX, pin.offY = true, edge and true or nil, nil, nil, nil
 	local ok, added = pcall(HBD.AddMinimapIconWorld, HBD, REF, pin, instance, wx, wy, edge)
-	if not ok then return Drop() end
-	if not added then return false end
+	if not ok then pin.fitting = nil return Drop() end
+	if not added then pin.fitting = nil return false end
 	pin.placed = true
 	placed[pin] = true
 	pin:SetFrameLevel(Minimap:GetFrameLevel() + 5)
@@ -62,6 +140,7 @@ end
 local function Unplace(pin)
 	if not pin.placed then return end
 	pin.placed = nil
+	pin.fitting, pin.cut, pin.offX, pin.offY = nil, nil, nil, nil
 	placed[pin] = nil
 	if HBD then pcall(HBD.RemoveMinimapIcon, HBD, REF, pin) end
 	-- (HereBeDragons set it on the minimap: back under ours, hidden with it)
@@ -72,6 +151,7 @@ end
 local function Forget()
 	for pin in pairs(placed) do
 		pin.placed = nil
+		pin.fitting, pin.cut, pin.offX, pin.offY = nil, nil, nil, nil
 		if overlay then pin:SetParent(overlay) end
 		pin:Hide()
 	end
@@ -218,6 +298,7 @@ local function Notes(at)
 			if PlaceNote(note, spot, at) then kept[note] = true end
 		elseif near then
 			local x, y, within = Project(spot[1], spot[2], spot[3], at)
+			if x and within then x, y = Fit(x, y, NOTE / 2, false, at.half) end
 			if x and within then
 				count = count + 1
 				local pin = notePins[count] or NewNotePin()
@@ -287,10 +368,13 @@ local function Gathering(at)
 			end
 		else
 			local x, y = Project(w[1], w[2], w[3], at)
+			local pin = x and (gatherPins[count + 1] or NewGatherPin())
+			if pin then
+				ns.GatherDress(pin, spot, item.state, item.alpha)
+				x, y = Fit(x, y, Extent(pin), false, at.half)
+			end
 			if x then
 				count = count + 1
-				local pin = gatherPins[count] or NewGatherPin()
-				ns.GatherDress(pin, spot, item.state, item.alpha)
 				pin:ClearAllPoints()
 				pin:SetPoint("CENTER", Minimap, "CENTER", x, y)
 				pin:Show()
@@ -343,7 +427,7 @@ local function Look()
 	-- (the spots skipped at the last look because it was too soon: looked at once the time has passed)
 	local settled = not (drawn.gatherStale and now - (drawn.gatherAt or 0) >= GATHER_STEP)
 	if settled and drawn.x == px and drawn.y == py and drawn.instance == here and drawn.turn == turn and drawn.radius == radius
-		and drawn.half == half and drawn.version == ns.version then
+		and drawn.half == half and drawn.version == ns.version and drawn.visible == Visible() then
 		-- (HereBeDragons moves the pins on its own: only their fading follows where its edge falls)
 		if HBD then
 			for index, step in ipairs(route.steps) do
@@ -353,6 +437,11 @@ local function Look()
 		return
 	end
 	drawn.x, drawn.y, drawn.instance, drawn.turn, drawn.radius, drawn.half, drawn.version = px, py, here, turn, radius, half, ns.version
+	local visible = Visible()
+	if drawn.visible ~= visible then
+		drawn.visible = visible
+		if HBD then Refit() end
+	end
 	local at = { x = px, y = py, instance = here, turn = turn, radius = radius, half = half }
 	Notes(at)
 	-- (the spots: looked at four or five times a second at most, and at once when anything changed)
@@ -375,6 +464,7 @@ local function Look()
 			placedNow = wx and Place(pin, wx, wy, instance or here, true)
 		elseif wx then
 			x, y, within = Project(wx, wy, instance, at)
+			if x then x, y = Fit(x, y, PIN / 2, true, half) end
 		end
 		if x or placedNow then
 			ns.StepIcon(pin.icon, current)
@@ -407,7 +497,11 @@ local function Look()
 		wx, wy, instance = unpack(spots[route.current])
 	end
 	local x, y
-	if wx then x, y = Project(wx, wy, instance, at) end
+	if wx then
+		x, y = Project(wx, wy, instance, at)
+		-- (its far end stops at the visible circle too)
+		if x then x, y = Fit(x, y, DOT / 2, true, half) end
+	end
 	-- (its dots as its length asks: the minimap's reach over its pixels is its scale; its two ends always)
 	local count = 0
 	if x then
