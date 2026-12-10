@@ -249,6 +249,7 @@ ns.LOCALES.frFR = {
 	ATLAS_QUEST_OPEN = "Cliquez pour lire ses objectifs.",
 	ATLAS_GIVER_TIP = "%d quêtes à prendre. Cliquez pour en savoir plus.",
 	ATLAS_STEP_TIP = "Clic : voir cette étape. Glisser : la déplacer dans le trajet. Clic droit : la retirer.",
+	ATLAS_STEPS_MORE = "D'autres étapes de ce côté. Clic : voir les suivantes.",
 	ATLAS_NOTES_HERE = "%d notes ici",
 	ATLAS_OPEN_ZONE = "Cliquez pour ouvrir cette zone.",
 	ATLAS_FLIGHT_KNOWN = "Vol appris",
@@ -339,6 +340,7 @@ ns.LOCALES.frFR = {
 	ROW_KEYS_STEP = "Maj+clic : un lien de carte dans la discussion.",
 	ROW_KEYS_NOTE = "Ctrl+clic : au trajet. Maj+clic : un lien de carte dans la discussion.",
 	SEARCH_NOTHING = "Rien trouvé.",
+	SEARCH_MORE_TIP = "Clic : voir les résultats suivants (après les derniers, retour aux premiers).",
 	ABANDON_ITEMS = "Ses objets seront détruits : %s.",
 	PINS_FIGHT = "Vos notes et votre route reviennent après le combat.",
 }

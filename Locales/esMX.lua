@@ -249,6 +249,7 @@ ns.LOCALES.esES = {
 	ATLAS_QUEST_OPEN = "Haz clic para leer sus objetivos.",
 	ATLAS_GIVER_TIP = "%d misiones por aceptar. Haz clic para saber más.",
 	ATLAS_STEP_TIP = "Clic: ver este paso. Arrastrar: moverlo en la ruta. Clic derecho: quitarlo.",
+	ATLAS_STEPS_MORE = "Hay más pasos por este lado. Clic para ver los siguientes.",
 	ATLAS_NOTES_HERE = "%d notas aquí",
 	ATLAS_OPEN_ZONE = "Haz clic para abrir esta zona.",
 	ATLAS_FLIGHT_KNOWN = "Vuelo aprendido",
@@ -339,6 +340,7 @@ ns.LOCALES.esES = {
 	ROW_KEYS_STEP = "Mayús+clic: un enlace de mapa en el chat.",
 	ROW_KEYS_NOTE = "Ctrl+clic: a la ruta. Mayús+clic: un enlace de mapa en el chat.",
 	SEARCH_NOTHING = "No se encontró nada.",
+	SEARCH_MORE_TIP = "Clic para ver los siguientes resultados (tras los últimos, vuelves a los primeros).",
 	ABANDON_ITEMS = "Sus objetos serán destruidos: %s.",
 	PINS_FIGHT = "Tus notas y tu ruta vuelven tras el combate.",
 }

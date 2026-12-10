@@ -249,6 +249,7 @@ ns.LOCALES.koKR = {
 	ATLAS_QUEST_OPEN = "클릭하여 목표를 확인하세요.",
 	ATLAS_GIVER_TIP = "수락 가능한 퀘스트 %d개. 클릭하면 더 볼 수 있습니다.",
 	ATLAS_STEP_TIP = "클릭: 이 단계 보기. 끌기: 경로에서 순서 바꾸기. 우클릭: 삭제.",
+	ATLAS_STEPS_MORE = "이쪽에 단계가 더 있습니다. 클릭하면 다음 단계를 봅니다.",
 	ATLAS_NOTES_HERE = "이곳의 메모 %d개",
 	ATLAS_OPEN_ZONE = "클릭하여 이 지역을 엽니다.",
 	ATLAS_FLIGHT_KNOWN = "비행 습득함",
@@ -339,6 +340,7 @@ ns.LOCALES.koKR = {
 	ROW_KEYS_STEP = "Shift+클릭: 대화창에 지도 링크.",
 	ROW_KEYS_NOTE = "Ctrl+클릭: 경로에 추가. Shift+클릭: 대화창에 지도 링크.",
 	SEARCH_NOTHING = "찾은 것이 없습니다.",
+	SEARCH_MORE_TIP = "클릭하면 다음 결과를 봅니다 (마지막 다음에는 처음으로 돌아갑니다).",
 	ABANDON_ITEMS = "퀘스트 아이템이 파괴됩니다: %s.",
 	PINS_FIGHT = "전투가 끝나면 메모와 경로가 다시 나타납니다.",
 }

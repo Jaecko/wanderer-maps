@@ -249,6 +249,7 @@ ns.LOCALES.itIT = {
 	ATLAS_QUEST_OPEN = "Clicca per leggere i suoi obiettivi.",
 	ATLAS_GIVER_TIP = "%d missioni da accettare. Clicca per saperne di più.",
 	ATLAS_STEP_TIP = "Clic: mostra questa tappa. Trascina: spostala nel percorso. Clic destro: rimuovila.",
+	ATLAS_STEPS_MORE = "Altre tappe da questo lato. Clic: mostra le successive.",
 	ATLAS_NOTES_HERE = "%d note qui",
 	ATLAS_OPEN_ZONE = "Clicca per aprire questa zona.",
 	ATLAS_FLIGHT_KNOWN = "Volo appreso",
@@ -339,6 +340,7 @@ ns.LOCALES.itIT = {
 	ROW_KEYS_STEP = "Maiusc+clic: un link della mappa in chat.",
 	ROW_KEYS_NOTE = "Ctrl+clic: al percorso. Maiusc+clic: un link della mappa in chat.",
 	SEARCH_NOTHING = "Nessun risultato.",
+	SEARCH_MORE_TIP = "Clic: mostra i risultati successivi (dopo gli ultimi, si torna ai primi).",
 	ABANDON_ITEMS = "I suoi oggetti saranno distrutti: %s.",
 	PINS_FIGHT = "Le tue note e il tuo percorso tornano dopo lo scontro.",
 }

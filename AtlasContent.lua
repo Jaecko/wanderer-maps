@@ -101,6 +101,7 @@ local ui
 local DrawJournal, QuestText, DrawRewards, Pushable
 local DrawOverview, BuildList -- (the lists of quests: made in one block, they keep the file's locals few)
 local pins, chosen, query = {}, nil, ""
+local resultsPage = 0 -- (the search's page shown, from 0)
 local index -- the search's places
 local arc = {} -- the line shown while a dock is under the mouse
 local zones -- where your quests' objectives lie: { wide, tall, cells = { cell -> { quest = true } }, quests = { quest -> { title, words } } }
@@ -2184,46 +2185,55 @@ local function Index()
 	return index
 end
 
--- What the search finds, at most MAX_RESULTS (your notes first, a few only: the places always have room), and how
--- many more were found.
+-- What the search finds, one page of MAX_RESULTS (your notes first, a few only: the places always have room; the
+-- notes beyond come after the places), and how many more are found after that page.
 local function Results()
 	local out, more, notes = {}, 0, 0
-	if query == "" then return out, more end
+	if query == "" then resultsPage = 0 return out, more end
 	local folded = U.Fold(query)
+	local all, late = {}, {}
 	for _, note in ipairs(ns.Notes()) do
 		if U.Matches(note.title or "", folded, true) then
+			local found = { name = note.title, map = note.map, x = note.x, y = note.y }
 			if notes < MAX_NOTE_RESULTS then
 				notes = notes + 1
-				out[#out + 1] = { name = note.title, map = note.map, x = note.x, y = note.y }
+				all[#all + 1] = found
 			else
-				more = more + 1
+				late[#late + 1] = found
 			end
 		end
 	end
 	for _, place in ipairs(Index()) do
-		if U.Matches(place.name, folded, true) then
-			if #out < MAX_RESULTS then out[#out + 1] = place else more = more + 1 end
-		end
+		if U.Matches(place.name, folded, true) then all[#all + 1] = place end
 	end
-	return out, more
+	for _, found in ipairs(late) do all[#all + 1] = found end
+	-- (the page asked past the end, the list having got shorter: the first page)
+	if resultsPage * MAX_RESULTS >= #all then resultsPage = 0 end
+	for at = resultsPage * MAX_RESULTS + 1, math.min(#all, (resultsPage + 1) * MAX_RESULTS) do out[#out + 1] = all[at] end
+	return out, math.max(0, #all - (resultsPage + 1) * MAX_RESULTS)
 end
 
 local function DrawResults()
 	local list, more = Results()
-	-- (more found than shown: their number on a last line, as the results look, nothing to click; the search to be
-	-- told more; nothing found: said there)
+	-- (more found than shown: their number on a last line, a button that shows the next page, the last one's coming
+	-- back to the first; nothing found: said there, nothing to click)
 	local none = query ~= "" and not list[1]
-	if (more > 0 or none) and not ui.resultsMore then
-		ui.resultsMore = Skin.SmallButton(ui.side, "", function() end, nil, 22)
-		ui.resultsMore:EnableMouse(false)
-		ui.resultsMore.padIgnored = true
+	local paged = more > 0 or resultsPage > 0
+	if (paged or none) and not ui.resultsMore then
+		ui.resultsMore = Skin.SmallButton(ui.side, "", function()
+			resultsPage = resultsPage + 1
+			DrawResults()
+		end, function() return L.SEARCH_MORE_TIP end, 22)
 	end
 	if ui.resultsMore then
-		ui.resultsMore:SetShown(more > 0 or none)
-		if more > 0 or none then
+		ui.resultsMore:SetShown(paged or none)
+		if paged or none then
+			-- (nothing to click: out of the mouse's and the pad's reach)
+			ui.resultsMore:EnableMouse(paged)
+			ui.resultsMore.padIgnored = not paged
 			ui.resultsMore:ClearAllPoints()
 			ui.resultsMore:SetPoint("TOPLEFT", ui.search, "BOTTOMLEFT", 0, -2 - #list * 23)
-			ui.resultsMore:SetLabel(Skin.Colorize(none and L.SEARCH_NOTHING or "+" .. more, "muted"))
+			ui.resultsMore:SetLabel(Skin.Colorize(none and L.SEARCH_NOTHING or (more > 0 and "+" .. more or "<"), paged and "label" or "muted"))
 			ui.resultsMore:SetWidth(SEARCH_WIDTH)
 		end
 	end
@@ -2460,10 +2470,12 @@ ns.AtlasDropPlace = DropPlace
 local function DrawStrip()
 	local route = ns.Route()
 	ui.stepRows = ui.stepRows or {}
-	local previous
-	-- (a long route: nine steps shown at a time, the one followed always among them, two done ones before it)
+	-- (a long route: nine steps shown at a time, the one followed always among them, two done ones before it; the
+	-- others by the two arrows, each saying how many steps it hides, a page at a time)
 	local count = #route.steps
-	local first = math.max(1, math.min((route.current or 1) - 2, count - MAX_STEPS + 1))
+	if ui.stripCurrent ~= route.current then ui.stripFirst, ui.stripCurrent = nil, route.current end
+	local first = ui.stripFirst and math.max(1, math.min(ui.stripFirst, count))
+		or math.max(1, math.min((route.current or 1) - 2, count - MAX_STEPS + 1))
 	-- (a narrow atlas: the steps that would run past the Clear button or the window's edge left out, from the last)
 	local wide = ui.strip:GetWidth() or 0
 	local room = wide > 0 and (wide - U.Measure(ui.stripTitle, "GetStringWidth", 60) - 10 - (ui.stripClear:GetWidth() or 0) - 10) or math.huge
@@ -2486,23 +2498,52 @@ local function DrawStrip()
 			row.padRight, row.padRightWord = true, L.PAD_REMOVE -- (the top button: its right click, the step taken off)
 			ui.stepRows[slot] = row
 		end
-		if row then
-			if step then
-				row.step, row.index = step, at
-				row.label = (at == route.current and Skin.Colorize(at, "gold") or at) .. "  " .. Short(step.title, 22)
-				row:SetLabel(row.label)
-				room = room - (row:GetWidth() or 0) - (previous and 5 or 0)
-			end
-			local fits = step ~= nil and room >= 0
-			row:SetShown(fits)
-			if fits then
-				row:SetAlpha(step.done and 0.55 or 1)
-				row:ClearAllPoints()
-				if previous then row:SetPoint("LEFT", previous, "RIGHT", 5, 0) else row:SetPoint("LEFT", ui.stripTitle, "RIGHT", 10, 0) end
-				previous = row
-			end
+		if row and step then
+			row.step, row.index = step, at
+			row.label = (at == route.current and Skin.Colorize(at, "gold") or at) .. "  " .. Short(step.title, 22)
+			row:SetLabel(row.label)
 		end
 	end
+	-- (the steps that fit in the room: laid out from the title, the others hidden)
+	local function Lay(space)
+		local previous, shown, used = nil, 0, 0
+		for slot = 1, MAX_STEPS do
+			local step, row = route.steps[first + slot - 1], ui.stepRows[slot]
+			if row then
+				local fits = false
+				if step then
+					used = used + (row:GetWidth() or 0) + (shown > 0 and 5 or 0)
+					fits = used <= space
+				end
+				row:SetShown(fits)
+				if fits then
+					row:SetAlpha(step.done and 0.55 or 1)
+					row:ClearAllPoints()
+					if previous then row:SetPoint("LEFT", previous, "RIGHT", 5, 0) else row:SetPoint("LEFT", ui.stripTitle, "RIGHT", 10, 0) end
+					previous = row
+					shown = shown + 1
+				end
+			end
+		end
+		return shown
+	end
+	ui.stripPrev:SetLabel("< " .. math.max(0, first - 1))
+	ui.stripNext:SetLabel(math.max(0, count - first + 1) .. " >")
+	local shown = Lay(room)
+	if first > 1 or first + shown - 1 < count then
+		-- (steps hidden: the arrows' room kept, the steps laid out again in what is left)
+		shown = Lay(room - (ui.stripPrev:GetWidth() or 0) - (ui.stripNext:GetWidth() or 0) - 20)
+	end
+	local before, after = first - 1, math.max(0, count - (first + shown - 1))
+	ui.stripFirstNow, ui.stripShown = first, math.max(1, shown)
+	ui.stripPrev:SetShown(before > 0)
+	ui.stripNext:SetShown(after > 0)
+	ui.stripNext:ClearAllPoints()
+	ui.stripNext:SetPoint("RIGHT", ui.stripClear, "LEFT", -5, 0)
+	ui.stripPrev:ClearAllPoints()
+	ui.stripPrev:SetPoint("RIGHT", after > 0 and ui.stripNext or ui.stripClear, "LEFT", -5, 0)
+	if before > 0 then ui.stripPrev:SetLabel("< " .. before) end
+	if after > 0 then ui.stripNext:SetLabel(after .. " >") end
 	local any = route.steps[1] ~= nil
 	ui.stripEmpty:SetText(UsingPad() and L.ATLAS_ROUTE_EMPTY_PAD or L.ATLAS_ROUTE_EMPTY)
 	ui.stripEmpty:SetShown(not any)
@@ -2738,6 +2779,7 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	ui.search = Skin.CreateInput(side, nil, 40, { hint = L.ATLAS_SEARCH, onChange = function(input, typed)
 		if not typed then return end
 		query = input:GetText() or ""
+		resultsPage = 0
 		DrawResults()
 	end })
 	ui.search:SetPoint("TOPLEFT", 8, -8)
@@ -2850,6 +2892,17 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	ui.stripEmpty:SetText(L.ATLAS_ROUTE_EMPTY)
 	ui.stripClear = Skin.SmallButton(ui.strip, L.ATLAS_CLEAR, function() ns.ClearAsked() end)
 	ui.stripClear:SetPoint("RIGHT")
+	-- (the arrows of a long route: the steps hidden before, after; a page's jump, never past the ends)
+	ui.stripPrev = Skin.SmallButton(ui.strip, "<", function()
+		ui.stripFirst = math.max(1, (ui.stripFirstNow or 1) - (ui.stripShown or 1))
+		DrawStrip()
+	end, function() return L.ATLAS_STEPS_MORE end, 26)
+	ui.stripNext = Skin.SmallButton(ui.strip, ">", function()
+		ui.stripFirst = (ui.stripFirstNow or 1) + (ui.stripShown or 1)
+		DrawStrip()
+	end, function() return L.ATLAS_STEPS_MORE end, 26)
+	ui.stripPrev:Hide()
+	ui.stripNext:Hide()
 
 	-- On the map: the zoom, where the mouse is.
 	local zoomBox = CreateFrame("Frame", nil, window)

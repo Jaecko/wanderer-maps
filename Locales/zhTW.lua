@@ -249,6 +249,7 @@ ns.LOCALES.zhTW = {
 	ATLAS_QUEST_OPEN = "點擊查看任務目標。",
 	ATLAS_GIVER_TIP = "%d 個可接任務。點擊了解更多。",
 	ATLAS_STEP_TIP = "點擊：顯示此步驟。拖曳：在路線中移動。右鍵點擊：移除。",
+	ATLAS_STEPS_MORE = "這一側還有更多步驟。點擊顯示後面的步驟。",
 	ATLAS_NOTES_HERE = "此處有 %d 則筆記",
 	ATLAS_OPEN_ZONE = "點擊開啟此區域。",
 	ATLAS_FLIGHT_KNOWN = "已學會飛行",
@@ -339,6 +340,7 @@ ns.LOCALES.zhTW = {
 	ROW_KEYS_STEP = "Shift+點擊：在聊天中插入地圖連結。",
 	ROW_KEYS_NOTE = "Ctrl+點擊：加入路線。Shift+點擊：在聊天中插入地圖連結。",
 	SEARCH_NOTHING = "什麼也沒找到。",
+	SEARCH_MORE_TIP = "點擊顯示後面的結果（到最後一頁後回到第一頁）。",
 	ABANDON_ITEMS = "它的物品將被摧毀：%s。",
 	PINS_FIGHT = "你的筆記與路線將在戰鬥結束後回來。",
 }
