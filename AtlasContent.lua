@@ -797,9 +797,9 @@ function ns.AtlasPlacePins()
 	DrawRouteDots()
 	ns.AtlasPlaceZones()
 	ns.AtlasMoveMarks()
-	-- (the zones sit on the canvas and follow it; their thickness and the game's own shapes are made for the scale)
+	-- (the zones sit on the canvas and follow it; their thickness is set for the scale, the game's own shapes are marked for it)
 	ns.AtlasRescaleZones()
-	ns.AtlasShapesRedraw(true)
+	ns.AtlasShapesScale()
 end
 
 -- The pins of this map, drawn again.
@@ -1076,9 +1076,10 @@ local SHADE_FILL, SHADE_EDGE, SHADE_SCALAR = 40, 190, 3 -- the dark shape under 
 local function MakeShape(fill, edge, scalar, dark)
 	local ok, made = pcall(CreateFrame, "QuestPOIFrame", nil, ui.world)
 	if not (ok and made and made.DrawBlob) then return false end
-	made:SetAllPoints(ui.world)
-	-- (its layout comes after the first drawing in a window just opened: looked at again when its size comes)
-	if made.HookScript then made:HookScript("OnSizeChanged", function() if ui and ui.shapeSets then ui.shapeSettle = math.max(ui.shapeSettle or 0, 3) end end) end
+	-- (the game's pin: a child of the canvas that scales, the canvas' own size at scale 1; never the size of what is seen)
+	made:ClearAllPoints()
+	made:SetPoint("TOPLEFT", ui.world, "TOPLEFT", 0, 0)
+	made:SetSize(ui.world:GetWidth(), ui.world:GetHeight())
 	made:EnableMouse(false)
 	Safe(made.SetFillTexture, made, "Interface\\WorldMap\\UI-QuestBlob-Inside")
 	Safe(made.SetBorderTexture, made, "Interface\\WorldMap\\UI-QuestBlob-Outside")
@@ -1132,33 +1133,19 @@ function DrawShapes()
 	ns.AtlasShapesRedraw()
 end
 
--- The game's frames make their drawing for the size and the scale they have on the screen: set again at every step of a
--- zoom, as the game's own map does (a pan moves the frame with the canvas, nothing to do), and once the frame's layout
--- is settled: a frame drawn before it has its size (a window just opened) would draw for another size. Nothing is done
--- when no scale moved (onlyIfMoved).
-local function ShapeLook()
-	local shape = ui.shape
-	if not (shape and shape.GetWidth) then return "none", true end
-	local wide, tall = shape:GetWidth(), shape:GetHeight()
-	local scale = shape.GetEffectiveScale and shape:GetEffectiveScale() or 1
-	return ("%s:%s:%s"):format(tostring(wide), tostring(tall), tostring(scale)), (wide or 0) > 1 and (tall or 0) > 1
-end
-
-function ns.AtlasShapesRedraw(onlyIfMoved)
-	local scale = ns.AtlasScale()
-	if onlyIfMoved and (scale == ui.shapeScale or not ui.shapeSets) then return end
-	ui.shapeScale = scale
+-- The game's own method (QuestBlobDataProvider): each frame has the canvas' size at scale 1 and is a child of the canvas
+-- that scales, so a shape sits where the map says whatever the zoom. It is drawn again for a new map, a new quest, a
+-- new canvas size, and for a new scale (marked at each step of a zoom, drawn once at the next frame: the game's own
+-- OnCanvasScaleChanged), never from the frame's own size, which is not settled before its layout.
+function ns.AtlasShapesRedraw()
+	ui.shapeDirty = nil
 	if not ui.shapeSets then return end
-	local look, ready = ShapeLook()
-	-- (the next frames look again: the layout may only come at the end of this one)
-	ui.shapeSettle = ready and 3 or 240
-	ui.shapeLook = look
 	local map = ui.shapeSets.map
 	for _, set in ipairs(ui.shapeSets) do
 		local shape = set[1]
 		if shape then
 			Safe(shape.DrawNone, shape)
-			if map and ready then
+			if map then
 				Safe(shape.SetMapID, shape, map)
 				for _, id in ipairs(set[2]) do Safe(shape.DrawBlob, shape, id, true) end
 			end
@@ -1166,17 +1153,29 @@ function ns.AtlasShapesRedraw(onlyIfMoved)
 	end
 end
 
--- Each frame of the atlas, for a few frames after a drawing only: drawn again when the frames' size or scale is not
--- the one it was made for. Nothing runs once settled.
-function ns.AtlasShapesSettle()
-	if not (ui and ui.shapeSettle) then return end
-	local look, ready = ShapeLook()
-	if ready and look ~= ui.shapeLook then
-		ui.shapeScale = nil
-		return ns.AtlasShapesRedraw()
+-- The canvas has another size (a map of another size): the frames have it too, and are drawn again.
+function ns.AtlasShapesSize()
+	if not ui then return end
+	local wide, tall = ui.world:GetWidth(), ui.world:GetHeight()
+	if wide == ui.shapeWide and tall == ui.shapeTall then return end
+	ui.shapeWide, ui.shapeTall = wide, tall
+	for _, shape in ipairs({ ui.shapeShade or false, ui.shape or false, ui.shapeTop or false }) do
+		if shape then shape:SetSize(wide, tall) end
 	end
-	ui.shapeSettle = ui.shapeSettle - 1
-	if ui.shapeSettle <= 0 then ui.shapeSettle = nil end
+	ui.shapeDirty = true
+end
+
+-- The canvas has another scale (a step of a zoom): marked, drawn at the next frame of the atlas, once whatever the steps.
+function ns.AtlasShapesScale()
+	local scale = ns.AtlasScale()
+	if scale == ui.shapeScale then return end
+	ui.shapeScale = scale
+	if ui.shapeSets then ui.shapeDirty = true end
+end
+
+-- Each frame of the atlas.
+function ns.AtlasShapesUpdate()
+	if ui and ui.shapeDirty then ns.AtlasShapesRedraw() end
 end
 
 -- The quest of the game's shape under a point of the map (0 to 1), nil when none or when the frame cannot say.
@@ -2071,6 +2070,15 @@ local function ShareQuest(id)
 	if not ok then W.Print(L.ATLAS_REFUSED) end
 end
 
+-- An item's name for a screen: the game's, else the one Wanderer kept, else "..." while it comes (Wanderer's
+-- Util.ItemLabel; an older Wanderer: asked for here); never its number.
+local function ItemLabel(id)
+	if U.ItemLabel then return (U.ItemLabel(id)) end
+	local name = U.ItemName(id)
+	if not name then U.LoadItem(id) end
+	return name or "..."
+end
+
 -- The items that go with a quest abandoned (the game's own question names them): their names, or nil.
 local function AbandonItems(id)
 	local log = C_QuestLog
@@ -2083,7 +2091,7 @@ local function AbandonItems(id)
 	local names = {}
 	for _, item in ipairs(list) do
 		item = Clean(item)
-		if item then names[#names + 1] = U.ItemName(item) or ("#" .. tostring(item)) end
+		if item then names[#names + 1] = ItemLabel(item) end
 	end
 	return names[1] and table.concat(names, ", ") or nil
 end
