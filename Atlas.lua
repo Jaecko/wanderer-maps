@@ -202,7 +202,6 @@ local function Animate(elapsed)
 			offsetX, offsetY = anchorX - anchorMapX * Scale(), anchorY - anchorMapY * Scale()
 			Apply()
 			ns.AtlasDrawPins()
-			ns.AtlasDrawZones()
 		end
 		return
 	end

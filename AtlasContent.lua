@@ -1072,6 +1072,7 @@ do
 local SHAPE_FILL, SHAPE_EDGE = 85, 215 -- (0 to 255) the quests of the map
 local SHAPE_FILL_TOP, SHAPE_EDGE_TOP = 135, 255 -- the quest chosen or followed
 local SHAPE_SCALAR, SHAPE_SCALAR_TOP = 1.5, 2.2 -- (the thickness of the edge: 1 was the game's own)
+local SHAPE_SETTLE = 2 -- (frames the scale stays still before the shapes are drawn again for it)
 local SHADE_FILL, SHADE_EDGE, SHADE_SCALAR = 40, 190, 3 -- the dark shape under all of them: a veil and a wide dark edge
 local function MakeShape(fill, edge, scalar, dark)
 	local ok, made = pcall(CreateFrame, "QuestPOIFrame", nil, ui.world)
@@ -1130,15 +1131,22 @@ function DrawShapes()
 	for _, id in ipairs(base) do both[#both + 1] = id end
 	for _, id in ipairs(top) do both[#both + 1] = id end
 	ui.shapeSets = { map = map, { ui.shapeShade, both }, { ui.shape, base }, { ui.shapeTop, top } }
-	ns.AtlasShapesRedraw()
+	-- (other quests or another map: drawn now; the same ones again, e.g. at the end of a zoom: when the scale has settled)
+	if ui.shapeFor ~= shapesDrawn then
+		ui.shapeFor = shapesDrawn
+		ns.AtlasShapesRedraw()
+	else
+		ui.shapeDirty = true
+	end
 end
 
 -- The game's own method (QuestBlobDataProvider): each frame has the canvas' size at scale 1 and is a child of the canvas
--- that scales, so a shape sits where the map says whatever the zoom. It is drawn again for a new map, a new quest, a
--- new canvas size, and for a new scale (marked at each step of a zoom, drawn once at the next frame: the game's own
--- OnCanvasScaleChanged), never from the frame's own size, which is not settled before its layout.
+-- that scales, so a shape sits where the map says whatever the zoom, and follows it by itself at every step, as our own
+-- zones do. It is drawn again for a new map, new quests, a new canvas size, and once the scale has settled after a
+-- zoom (the game cuts its edge for the scale; not during the zoom, a drawing made in the frame of the scale's change
+-- is made for the layout of the frame before it, and the shape would jump). Never from the frame's own size.
 function ns.AtlasShapesRedraw()
-	ui.shapeDirty = nil
+	ui.shapeDirty, ui.shapeStill = nil, nil
 	if not ui.shapeSets then return end
 	local map = ui.shapeSets.map
 	for _, set in ipairs(ui.shapeSets) do
@@ -1165,17 +1173,19 @@ function ns.AtlasShapesSize()
 	ui.shapeDirty = true
 end
 
--- The canvas has another scale (a step of a zoom): marked, drawn at the next frame of the atlas, once whatever the steps.
+-- The canvas has another scale (a step of a zoom): marked, drawn again once it stays still.
 function ns.AtlasShapesScale()
 	local scale = ns.AtlasScale()
 	if scale == ui.shapeScale then return end
 	ui.shapeScale = scale
-	if ui.shapeSets then ui.shapeDirty = true end
+	if ui.shapeSets then ui.shapeDirty, ui.shapeStill = true, 0 end
 end
 
 -- Each frame of the atlas.
 function ns.AtlasShapesUpdate()
-	if ui and ui.shapeDirty then ns.AtlasShapesRedraw() end
+	if not (ui and ui.shapeDirty) then return end
+	ui.shapeStill = (ui.shapeStill or 0) + 1
+	if ui.shapeStill >= SHAPE_SETTLE then ns.AtlasShapesRedraw() end
 end
 
 -- The quest of the game's shape under a point of the map (0 to 1), nil when none or when the frame cannot say.
