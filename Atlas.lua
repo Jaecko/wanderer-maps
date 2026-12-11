@@ -127,7 +127,6 @@ local function DrawTiles()
 	if not (layerWide and layerTall and tileWide and tileTall) then return false end
 	mapWide, mapTall = layerWide, layerTall
 	ui.world:SetSize(mapWide, mapTall)
-	ns.AtlasShapesSize()
 	local files = Safe(C_Map.GetMapArtLayerTextures, map, 1)
 	local columns, rows = math.ceil(layerWide / tileWide), math.ceil(layerTall / tileTall)
 	for row = 1, rows do
@@ -483,7 +482,7 @@ local function Tick(_, elapsed)
 	Animate(elapsed)
 	PressMove()
 	PadMove(elapsed)
-	ns.AtlasShapesUpdate()
+	ns.AtlasZonesUpdate(elapsed)
 	followedAt = followedAt + elapsed
 	if followedAt >= FOLLOW_EVERY then
 		followedAt = 0
