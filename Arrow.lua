@@ -173,19 +173,17 @@ local function PlaceGamePin(followed)
 			SetPlaced({ map = followed.map, x = followed.x, y = followed.y })
 		end
 	elseif placed then
-		-- (still ours: taken away)
-		local mine = GamePin() ~= nil
+		-- (still ours, or waiting for the game's map to close to be put: taken away)
 		SetPlaced(nil)
-		if mine and C_Map.ClearUserWaypoint then Safe(C_Map.ClearUserWaypoint) end
+		if U.ClearPin then U.ClearPin() end
 	end
 end
 
--- The game's pin and its arrow in the world taken away (the way's end reached there).
+-- The game's pin taken away (the way's end reached there). The game's own focus is never written (its map would
+-- rebuild its marks under our name and be refused): the arrow in the world is ours.
 local function ClearGamePin()
 	SetPlaced(nil)
-	if C_Map and C_Map.ClearUserWaypoint then Safe(C_Map.ClearUserWaypoint) end
-	local super = _G.C_SuperTrack
-	if super and super.SetSuperTrackedUserWaypoint then Safe(super.SetSuperTrackedUserWaypoint, false) end
+	if U.ClearPin then U.ClearPin() end
 end
 
 -- What is followed: a step of the route, else the game's own pin (an option). { title, map, x, y, step }.

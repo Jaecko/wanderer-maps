@@ -444,10 +444,17 @@ end
 -- The pins ---------------------------------------------------------------------------------------------------------
 
 -- The quest you follow now: the one pinned in front of Wanderer Quests' list, else the game's own focus.
+-- (never written into the game's own focus: its map would rebuild its quest marks under our name and be refused;
+-- without Wanderer Quests the quest followed here is ours, until the game's own focus changes)
+-- (ns.follow: { id, game: the game's focus when it was chosen })
+function ns.GameFocus()
+	return C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and Clean(Safe(C_SuperTrack.GetSuperTrackedQuestID)) or nil
+end
 local function PinnedQuest()
 	local quests = _G.WandererQuests
 	local id = type(quests) == "table" and quests.InFront and quests.InFront()
-	if not id and C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID then id = Clean(Safe(C_SuperTrack.GetSuperTrackedQuestID)) end
+	if not id and ns.follow and ns.follow.game == ns.GameFocus() then id = ns.follow.id end
+	if not id then id = ns.GameFocus() end
 	return type(id) == "number" and id > 0 and id or nil
 end
 
@@ -474,11 +481,11 @@ local function KeepPinned()
 	return true
 end
 
--- A quest chosen on the map is the one you follow: in front of Wanderer Quests' list, else the game's own focus.
+-- A quest chosen on the map is the one you follow: in front of Wanderer Quests' list, else kept here.
 local function FollowQuest(id)
 	local quests = _G.WandererQuests
 	if type(quests) == "table" and quests.Front then return quests.Front(id) end
-	if C_SuperTrack then Safe(C_SuperTrack.SetSuperTrackedQuestID, id) end
+	ns.follow = { id = id, game = ns.GameFocus() }
 end
 
 -- A quest chosen by you (not the one kept chosen for you): its sheet, Wanderer Quests', opens beside the atlas.
@@ -1650,29 +1657,38 @@ end
 
 -- Followed in your objectives list (the game's own watch list, Wanderer Quests' list too): a box to tick, as in the
 -- game's quest log.
+-- (the game's map open, the change waits for its closing: the box shows what was asked meanwhile)
+ns.watchAsked = {}
+ns.WhenClosed = U.WhenMapClosed or function(_, fn) fn() end
 local function Watched(id)
 	local log = C_QuestLog
+	if id ~= nil and ns.watchAsked[id] ~= nil then return ns.watchAsked[id] end
 	return id ~= nil and log ~= nil and log.GetQuestWatchType ~= nil and Clean(Safe(log.GetQuestWatchType, id)) ~= nil
 end
 
 local function SetWatched(id, on)
 	local log = C_QuestLog
 	if not (id and log) then return end
-	if on and log.AddQuestWatch then
-		Safe(log.AddQuestWatch, id)
-		-- (refused: the game follows as many as it allows; said, unless it was refused for another reason)
-		if not Watched(id) then
-			local consts = _G.Constants and _G.Constants.QuestWatchConsts
-			local most = tonumber(consts and consts.MAX_QUEST_WATCHES) or tonumber(_G.MAX_WATCHABLE_QUESTS)
-			local count = log.GetNumQuestWatches and Clean(Safe(log.GetNumQuestWatches))
-			if not (most and type(count) == "number" and count < most) then
-				local words = _G.QUEST_WATCH_TOO_MANY
-				W.Print((most and type(words) == "string" and words:find("%d", 1, true)) and words:format(most) or L.ATLAS_WATCH_FULL)
+	if on and not log.AddQuestWatch or not on and not log.RemoveQuestWatch then return end
+	ns.watchAsked[id] = on and true or false
+	ns.WhenClosed("watch" .. id, function()
+		ns.watchAsked[id] = nil
+		if on then
+			Safe(log.AddQuestWatch, id)
+			-- (refused: the game follows as many as it allows; said, unless it was refused for another reason)
+			if not Watched(id) then
+				local consts = _G.Constants and _G.Constants.QuestWatchConsts
+				local most = tonumber(consts and consts.MAX_QUEST_WATCHES) or tonumber(_G.MAX_WATCHABLE_QUESTS)
+				local count = log.GetNumQuestWatches and Clean(Safe(log.GetNumQuestWatches))
+				if not (most and type(count) == "number" and count < most) then
+					local words = _G.QUEST_WATCH_TOO_MANY
+					W.Print((most and type(words) == "string" and words:find("%d", 1, true)) and words:format(most) or L.ATLAS_WATCH_FULL)
+				end
 			end
+		else
+			Safe(log.RemoveQuestWatch, id)
 		end
-	elseif not on and log.RemoveQuestWatch then
-		Safe(log.RemoveQuestWatch, id)
-	end
+	end)
 end
 
 local function WatchBox(row, idOf)
@@ -2086,6 +2102,8 @@ local function WithSelected(id, read)
 	if not (log and log.SetSelectedQuest) then return read() end
 	-- (a game that cannot say which one was selected: this one selected, nothing to put back)
 	local before = log.GetSelectedQuest and Clean(Safe(log.GetSelectedQuest))
+	-- (the game's map open: its log's choice is left as it is, it would redraw the map's marks under our name)
+	if before ~= id and U.MapShown and U.MapShown() then return nil end
 	if before ~= id then Safe(log.SetSelectedQuest, id) end
 	local one, two = read()
 	if before ~= id and log.GetSelectedQuest then Safe(log.SetSelectedQuest, before or 0) end
@@ -2124,7 +2142,7 @@ function DrawRewards(id)
 		for at = 1, Clean(Safe(GetNumQuestLogRewards, id)) or 0 do Read(Safe(GetQuestLogRewardInfo, at, id)) end
 		for at = 1, Clean(Safe(GetNumQuestLogChoices, id, false)) or 0 do Read(Safe(GetQuestLogChoiceInfo, at)) end
 		return Clean(Safe(GetQuestLogRewardMoney, id)) or 0
-	end)
+	end) or 0
 	local size = math.min(REWARD_SIZE, math.floor(REWARD_ROOM / math.max(1, #list)) - 4)
 	for at = 1, MAX_REWARDS do
 		local reward = list[at]
