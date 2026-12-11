@@ -1,13 +1,12 @@
-# Wanderer Maps 1.3.63
+# Wanderer Maps 1.3.64
+
+### Changed
+- Atlas: your quest zones are drawn the way the game draws them: one even fill with one outline, a tight zone around each group of places still to visit, and a few small islands instead of a long ribbon when something is found everywhere. The quest under your mouse, chosen or followed stands out on top. The game's own blue shapes are gone: a quest Wanderer Maps knows nothing about gets a zone around the place the game gives it.
+- Atlas: the map opens without a stall. Zones are worked out a few at a time (the chosen quest first) and kept for next time; only a quest whose progress changes is worked out again.
 
 ### Fixed
-- Minimap: no mark of ours (gathering rings, notes, dotted leg, steps) is drawn outside the circle you see any more: with Wanderer's soft minimap edge a ring could stand whole on the game's background beside it. A ring that does not fit whole inside the visible circle is hidden; a step beyond reach slides along the inside of the circle. Needs Wanderer 1.4.128 to know the visible circle; with an older Wanderer nothing changes.
+- Atlas: quest zones no longer jump or drift while you zoom in and out.
+- The world map no longer shows an error message from the game after a click in the atlas, a change of destination or clearing the arrow. The quest you choose in the atlas stays followed by Wanderer Maps (and first in Wanderer Quests' list); the game's own pin and quest tracking are updated once its map is closed.
+- Atlas: the items lost when abandoning a quest no longer show as a number while the game has not sent their names.
 
-### New
-- Atlas: when Spoken has a voice for the quest chosen in the journal, a small speaker beside its title reads it aloud (click again to stop). Needs Wanderer 1.4.128 for the button; without it, nothing changes.
-
-### Fixed
-- Minimap, gathering: the places of herbs and veins are now thin hollow rings, so the blips of the game's own Find Herbs and Find Minerals show whole through them instead of being hidden (a ring of ours always lies over the game's blips). Bolder where you gathered, paler where it is only the data's word; they no longer catch the mouse, so the game's own tip for a blip shows. Notes and the dotted leg are lighter for the same reason.
-- Atlas: the quest areas (the game's own shapes and the outlines) now follow the map at every step of a zoom, instead of staying behind and jumping into place when the movement ends. The outlines keep the same thickness on screen at any zoom, and dragging the map moves everything with it.
-- Atlas: the gathering tour button no longer sits under the zoom buttons; it is placed beside them and grows to the left with its label.
-- Atlas: the quest area drawn by the game is now right from the first image when the atlas opens (it was drawn before its frame had a size, then off to a corner until the next zoom); it is also drawn again when the window or its scale changes.
+Needs Wanderer 1.4.134 for the full map fix.
