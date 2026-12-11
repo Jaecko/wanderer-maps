@@ -37,7 +37,11 @@ local QUEST_TEXT_LINES = 9
 local HEADER_LEFT = 118 -- (the trail of maps, after the window's title)
 local DOT_GAP = 12
 local GRID_WIDE = 333 -- the zones' grid: cells across a map
-local ZONE_REACH, ZONE_LEVEL = 16, 0.31 -- how far a pack of creatures counts (cells), the height where a zone stops
+local ZONE_REACH, ZONE_LEVEL = 16, 0.31 -- a creature's habitat: how far a pack counts (cells), the height where a zone stops
+-- The zones of a quest (the game's way: each place of what is left to do has its own area, close places make one, far
+-- ones stay apart): how far a zone reaches around a place (cells of the grid above; a place alone gets a readable one),
+-- how close two places must be to be one zone, and how steep the edge is (height per cell, for the outline's interpolation).
+local ZONE_SHAPE = { margin = 5, alone = 7, link = 12, slope = 0.12 }
 local ZONE_COLOR = { 0.25, 0.55, 1 } -- the blue of the game's own quest areas
 local ZONE_FILL, ZONE_FILL_CHOSEN = 0.3, 0.46 -- the blue inside the zones (seen on snow too)
 local SHADOW_ALPHA, SHADOW_EXTRA = 0.6, 2.4 -- the dark line under each light one (and how much wider, in pixels)
@@ -891,12 +895,74 @@ end
 -- follows that level between the grid's points, so it is a curve and not a staircase.
 local lastZones -- (nothing is worked out again while your quests have not moved)
 
+-- The area around one thing asked: its places (grid coordinates) linked while they are close, a tight outline around
+-- each group (a disc around each place, a band along each link: rounded, nothing else enclosed), the far ones apart.
+-- The field's height falls from 1 inside to 0 outside, ZONE_LEVEL where the edge is.
+function ns.AtlasStampZones(field, wide, tall, list)
+	local function Stamp(ax, ay, bx, by, margin)
+		local pad = margin + ZONE_LEVEL / ZONE_SHAPE.slope + 1
+		local dx, dy = bx - ax, by - ay
+		local squared = dx * dx + dy * dy
+		for y = math.max(0, math.floor(math.min(ay, by) - pad)), math.min(tall - 1, math.ceil(math.max(ay, by) + pad)) do
+			for x = math.max(0, math.floor(math.min(ax, bx) - pad)), math.min(wide - 1, math.ceil(math.max(ax, bx) + pad)) do
+				local along = squared > 0 and math.max(0, math.min(1, ((x - ax) * dx + (y - ay) * dy) / squared)) or 0
+				local distance = math.sqrt((x - ax - along * dx) ^ 2 + (y - ay - along * dy) ^ 2)
+				local height = ZONE_LEVEL + (margin - distance) * ZONE_SHAPE.slope
+				if height > 0 then
+					local key = y * wide + x
+					height = math.min(1, height)
+					if height > (field[key] or 0) then field[key] = height end
+				end
+			end
+		end
+	end
+
+	local count = #list
+	local root = {}
+	for at = 1, count do root[at] = at end
+	local function Find(at)
+		while root[at] ~= at do
+			root[at] = root[root[at]]
+			at = root[at]
+		end
+		return at
+	end
+	-- (the links, shortest first: each joins two groups, so a few only, whatever the count)
+	local links = {}
+	for a = 1, count - 1 do
+		for b = a + 1, count do
+			local squared = (list[a][1] - list[b][1]) ^ 2 + (list[a][2] - list[b][2]) ^ 2
+			if squared <= ZONE_SHAPE.link * ZONE_SHAPE.link then links[#links + 1] = { squared, a, b } end
+		end
+	end
+	table.sort(links, function(x, y) return x[1] < y[1] end)
+	local size = {}
+	for at = 1, count do size[at] = 1 end
+	local joined = {}
+	for _, link in ipairs(links) do
+		local a, b = Find(link[2]), Find(link[3])
+		if a ~= b then
+			root[b] = a
+			size[a] = size[a] + size[b]
+			joined[#joined + 1] = link
+		end
+	end
+	for at = 1, count do
+		local alone = size[Find(at)] == 1
+		Stamp(list[at][1], list[at][2], list[at][1], list[at][2], alone and ZONE_SHAPE.alone or ZONE_SHAPE.margin)
+	end
+	for _, link in ipairs(joined) do
+		local from, to = list[link[2]], list[link[3]]
+		Stamp(from[1], from[2], to[1], to[2], ZONE_SHAPE.margin)
+	end
+end
+
 function ns.AtlasReadZones(marks)
 	local mapWide, mapTall = ns.AtlasMapSize()
 	if not mapWide then return end
 	local words = { mapWide, mapTall }
 	for _, mark in ipairs(marks) do
-		if mark.kind ~= "turnin" then words[#words + 1] = mark.quest .. "," .. mark.x .. "," .. mark.y .. "," .. tostring(mark.words) end
+		if mark.kind ~= "turnin" then words[#words + 1] = mark.quest .. "," .. mark.x .. "," .. mark.y .. "," .. tostring(mark.words) .. "," .. tostring(mark.partial) end
 	end
 	local signature = table.concat(words, ";")
 	if lastZones and lastZones.signature == signature then
@@ -905,11 +971,15 @@ function ns.AtlasReadZones(marks)
 	end
 	local wide, tall = GRID_WIDE, math.max(1, math.floor(GRID_WIDE * mapTall / mapWide + 0.5))
 	local cells, quests, fields, fieldQuest, fieldWord = {}, {}, {}, {}, {}
+	local ownHabitat = marks[1] and marks[1].quest == "habitat"
 	local reachSquared = ZONE_REACH * ZONE_REACH
+	local places = {} -- (each thing asked: where it stands, on the grid)
 	for _, mark in ipairs(marks) do
 		if mark.kind ~= "turnin" then
 			local info = quests[mark.quest] or { title = mark.title, words = {}, said = {} }
 			quests[mark.quest] = info
+			-- (the data places it only in part: the game's own shape stays for it)
+			if mark.partial then info.partial = true end
 			local word = mark.words or mark.name
 			if word and not info.said[word] and #info.words < 3 then
 				info.said[word] = true
@@ -921,18 +991,25 @@ function ns.AtlasReadZones(marks)
 			fields[thing] = field
 			fieldQuest[thing], fieldWord[thing] = mark.quest, fieldWord[thing] or word
 			local px, py = mark.x * wide, mark.y * tall
-			for y = math.max(0, math.floor(py - ZONE_REACH)), math.min(tall - 1, math.ceil(py + ZONE_REACH)) do
-				for x = math.max(0, math.floor(px - ZONE_REACH)), math.min(wide - 1, math.ceil(px + ZONE_REACH)) do
-					local squared = (x - px) ^ 2 + (y - py) ^ 2
-					if squared < reachSquared then
-						local key = y * wide + x
-						local rise = 1 - squared / reachSquared
-						field[key] = (field[key] or 0) + rise * rise
+			if ownHabitat then
+				-- (a creature's habitat: soft hills, as ever)
+				for y = math.max(0, math.floor(py - ZONE_REACH)), math.min(tall - 1, math.ceil(py + ZONE_REACH)) do
+					for x = math.max(0, math.floor(px - ZONE_REACH)), math.min(wide - 1, math.ceil(px + ZONE_REACH)) do
+						local squared = (x - px) ^ 2 + (y - py) ^ 2
+						if squared < reachSquared then
+							local key = y * wide + x
+							local rise = 1 - squared / reachSquared
+							field[key] = (field[key] or 0) + rise * rise
+						end
 					end
 				end
+			else
+				places[thing] = places[thing] or {}
+				table.insert(places[thing], { px, py })
 			end
 		end
 	end
+	for thing, list in pairs(places) do ns.AtlasStampZones(fields[thing], wide, tall, list) end
 	for fieldKey, field in pairs(fields) do
 		local quest = fieldQuest[fieldKey]
 		for key, height in pairs(field) do
@@ -1118,7 +1195,7 @@ function DrawShapes()
 	if map and Shown("quests") and not Far(map) and not HabitatHere() then
 		local followed = PinnedQuest()
 		for _, data in ipairs(pins) do
-			if data.kind == "quest" and data.onGame and not data.done and not gameDrawn[data.quest] then
+			if data.kind == "quest" and data.onGame and not data.done and not gameDrawn[data.quest] and not (zones and zones.quests[data.quest] and not zones.quests[data.quest].partial) then
 				gameDrawn[data.quest] = true
 				local list = (ui.shapeTop and (data.quest == followed or (chosen and data.quest == chosen.quest))) and top or base
 				list[#list + 1] = data.quest
