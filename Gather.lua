@@ -63,6 +63,15 @@ function ns.GatherSpotsIn(map)
 	return list
 end
 
+-- What grows on a map for your trades, whatever your rank (World.lua's zone facts): Wanderer Professions'
+-- GatherZone, empty without it.
+function ns.GatherZoneOn(map)
+	local api = map and Api()
+	if not (api and api.GatherZone) then return {} end
+	local ok, list = pcall(api.GatherZone, map)
+	return ok and type(list) == "table" and list or {}
+end
+
 -- (the same, while the one switch is on)
 function ns.GatherSpotsOn(map)
 	if not (map and ns.GatherOn()) then return {} end
@@ -153,6 +162,8 @@ function ns.GatherChanged()
 	local window = ns.AtlasFrame and ns.AtlasFrame()
 	if window and window:IsShown() and ns.AtlasRefresh then ns.AtlasRefresh() end
 	if ns.RefreshMinimap then ns.RefreshMinimap() end
+	-- (the words beside the zone's name on the game's map)
+	if ns.RefreshWorld then ns.RefreshWorld() end
 end
 
 -- The game's skills changed: nothing is done unless a gathering trade or its rank did.

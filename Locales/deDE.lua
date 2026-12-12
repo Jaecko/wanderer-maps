@@ -78,8 +78,8 @@ ns.LOCALES.deDE = {
 	EXPLORED_COUNT = "erkundet %d / %d",
 	ZONE_LEVELS = "Stufen %s",
 	ZONE_FISHING = "Angeln %s",
-	ZONE_FACTS_OPTION = "Stufen und Angeln neben dem Namen der Zone",
-	ZONE_FACTS_OPTION_DESC = "Auf der Karte einer Zone, neben ihrem Namen in der Leiste der Karte: ihre Stufen in der Farbe ihrer Schwierigkeit für dich und, wenn du angelst, die Fertigkeit, die ihre Gewässer verlangen (rot: noch beißt nichts, gelb: manche entkommen, grün: keiner). Auf Forever sagt das Spiel beides nicht.",
+	ZONE_FACTS_OPTION = "Stufen und Berufe neben dem Zonennamen",
+	ZONE_FACTS_OPTION_DESC = "Auf der Karte einer Zone, neben ihrem Namen in der Kartenleiste: ihre Stufen, in der Farbe ihrer Schwierigkeit für dich; wenn du angelst, die Fertigkeit, die ihre Gewässer verlangen; und mit Wanderer Professions für deine Sammelberufe die Fertigkeit, die ihre Kräuter und Vorkommen verlangen (rot: noch nichts für dich, gelb: nur ein Teil, grün: alles). Mit der Maus darüber siehst du jede Pflanze und jedes Vorkommen.",
 	SERVICES_OPTION = "Dienste der Städte auf der Karte",
 	SERVICES_OPTION_DESC = "Kleine Zeichen auf den Karten der Zonen und Städte: die Gasthäuser, Briefkästen, Banken, Auktionshäuser und Lehrer deiner Klasse, die du besucht hast (mit irgendeinem deiner Charaktere, deine Seite), und die Flugmeister deiner Seite. Ein Klick folgt einem davon.",
 	FLIGHT_NOTICE_OPTION = "Ein Flugmeister, den du nicht kennst",
@@ -343,4 +343,6 @@ ns.LOCALES.deDE = {
 	SEARCH_MORE_TIP = "Klicken, um die nächsten Treffer zu zeigen (nach den letzten wieder die ersten).",
 	ABANDON_ITEMS = "Ihre Gegenstände werden zerstört: %s.",
 	PINS_FIGHT = "Deine Notizen und deine Route kehren nach dem Kampf zurück.",
+	ZONE_HERBS = "Kräuterkunde %s",
+	ZONE_MINING = "Bergbau %s",
 }

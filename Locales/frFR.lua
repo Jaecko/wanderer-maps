@@ -78,8 +78,8 @@ ns.LOCALES.frFR = {
 	EXPLORED_COUNT = "explorés %d / %d",
 	ZONE_LEVELS = "niveaux %s",
 	ZONE_FISHING = "pêche %s",
-	ZONE_FACTS_OPTION = "Niveaux et pêche à côté du nom de la zone",
-	ZONE_FACTS_OPTION_DESC = "Sur la carte d'une zone, à côté de son nom dans la barre de la carte : ses niveaux, dans la couleur de leur difficulté pour vous, et, si vous pêchez, la compétence que demandent ses eaux (rouge : rien ne mord encore, jaune : certains s'échappent, vert : aucun). Le jeu n'en dit rien sur Forever.",
+	ZONE_FACTS_OPTION = "Niveaux et métiers à côté du nom de la zone",
+	ZONE_FACTS_OPTION_DESC = "Sur la carte d'une zone, à côté de son nom dans la barre de la carte : ses niveaux, dans la couleur de leur difficulté pour vous ; si vous pêchez, la compétence que demandent ses eaux ; et avec Wanderer Professions, pour vos métiers de récolte, celle que demandent ses plantes et ses filons (rouge : rien pour vous encore, jaune : une partie seulement, vert : tout). Survolez pour voir chaque plante et chaque filon.",
 	SERVICES_OPTION = "Les services des villes sur la carte",
 	SERVICES_OPTION_DESC = "De petites marques sur les cartes des zones et des villes : les auberges, boîtes aux lettres, banques, hôtels des ventes et maîtres de votre classe que vous avez visités (n'importe lequel de vos personnages, votre camp), et les maîtres de vol de votre camp. Un clic en suit un.",
 	FLIGHT_NOTICE_OPTION = "Un maître de vol que vous ne connaissez pas",
@@ -343,4 +343,6 @@ ns.LOCALES.frFR = {
 	SEARCH_MORE_TIP = "Clic : voir les résultats suivants (après les derniers, retour aux premiers).",
 	ABANDON_ITEMS = "Ses objets seront détruits : %s.",
 	PINS_FIGHT = "Vos notes et votre route reviennent après le combat.",
+	ZONE_HERBS = "herboristerie %s",
+	ZONE_MINING = "minage %s",
 }

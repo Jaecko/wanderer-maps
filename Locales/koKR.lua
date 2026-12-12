@@ -78,8 +78,8 @@ ns.LOCALES.koKR = {
 	EXPLORED_COUNT = "탐험 %d / %d",
 	ZONE_LEVELS = "레벨 %s",
 	ZONE_FISHING = "낚시 %s",
-	ZONE_FACTS_OPTION = "지역 이름 옆에 레벨과 낚시",
-	ZONE_FACTS_OPTION_DESC = "지역 지도의 지도 막대에서 이름 옆에: 내게 맞춘 난이도 색상의 지역 레벨, 그리고 낚시를 한다면 그 물에서 필요한 숙련도(빨강: 아직 아무것도 물지 않음, 노랑: 일부가 달아남, 초록: 달아나지 않음). Forever에서는 게임이 둘 다 알려 주지 않습니다.",
+	ZONE_FACTS_OPTION = "지역 이름 옆에 레벨과 전문 기술 표시",
+	ZONE_FACTS_OPTION_DESC = "지역 지도의 지도 막대에서 지역 이름 옆에 표시합니다. 나에게 해당하는 난이도 색의 레벨, 낚시를 배웠다면 그 지역의 물이 요구하는 숙련도, Wanderer Professions가 있으면 배운 채집 기술에 대해 약초와 광맥이 요구하는 숙련도(빨강: 아직 아무것도 불가, 노랑: 일부만 가능, 초록: 모두 가능). 마우스를 올리면 약초와 광맥이 하나씩 보입니다.",
 	SERVICES_OPTION = "지도에 마을 시설 표시",
 	SERVICES_OPTION_DESC = "지역과 마을 지도에 작은 표시: 방문한 여관, 우체통, 은행, 경매장, 직업 상급자(내 캐릭터 누구든, 같은 진영), 그리고 같은 진영의 비행 조련사. 클릭하면 그곳을 따라갑니다.",
 	FLIGHT_NOTICE_OPTION = "모르는 비행 조련사",
@@ -343,4 +343,6 @@ ns.LOCALES.koKR = {
 	SEARCH_MORE_TIP = "클릭하면 다음 결과를 봅니다 (마지막 다음에는 처음으로 돌아갑니다).",
 	ABANDON_ITEMS = "퀘스트 아이템이 파괴됩니다: %s.",
 	PINS_FIGHT = "전투가 끝나면 메모와 경로가 다시 나타납니다.",
+	ZONE_HERBS = "약초 채집 %s",
+	ZONE_MINING = "채광 %s",
 }

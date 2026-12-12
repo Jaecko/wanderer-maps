@@ -82,8 +82,8 @@ local LOCALES = {
 		EXPLORED_COUNT = "explored %d / %d",
 		ZONE_LEVELS = "levels %s",
 		ZONE_FISHING = "fishing %s",
-		ZONE_FACTS_OPTION = "Levels and fishing beside the zone's name",
-		ZONE_FACTS_OPTION_DESC = "On a zone's map, beside its name in the map's bar: its levels, in the color of their difficulty for you, and, when you fish, the skill its waters ask (red: nothing bites yet, yellow: some get away, green: none). The game says neither on Forever.",
+		ZONE_FACTS_OPTION = "Levels and skills beside the zone's name",
+		ZONE_FACTS_OPTION_DESC = "On a zone's map, beside its name in the map's bar: its levels, in the color of their difficulty for you; when you fish, the skill its waters ask; and with Wanderer Professions, for your gathering trades, the skill its herbs and veins ask (red: nothing for you yet, yellow: only a part, green: all of it). Hover to see each plant and vein.",
 		SERVICES_OPTION = "Town services on the map",
 		SERVICES_OPTION_DESC = "Small marks on the maps of zones and towns: the inns, mailboxes, banks, auction houses and trainers of your class you have visited (any of your characters, your side), and your side's flight masters. A click follows one.",
 		FLIGHT_NOTICE_OPTION = "A flight master you do not know",
@@ -347,6 +347,8 @@ local LOCALES = {
 		SEARCH_MORE_TIP = "Click to show the next results (after the last ones, back to the first).",
 		ABANDON_ITEMS = "Its items will be destroyed: %s.",
 		PINS_FIGHT = "Your notes and your route return once the fight is over.",
+		ZONE_HERBS = "herbalism %s",
+		ZONE_MINING = "mining %s",
 	},
 }
 ns.LOCALES = LOCALES

@@ -11,7 +11,8 @@ local _, ns = ...
 -- (a patch) shows only what the game itself says you have explored there.
 -- Beside the zone's name in the map's bar (options): how many of its areas you have explored ("explored
 -- 12 / 18"), from the same pieces; and the zone's facts the game never says on Forever: its levels, in the
--- color of their difficulty for you, and the fishing skill its waters ask, when you fish (Wanderer's world data).
+-- color of their difficulty for you, and the fishing skill its waters ask, when you fish (Wanderer's world data),
+-- and the skill its herbs and veins ask, for your gathering trades (Wanderer Professions').
 
 local W = Wanderer
 local U = W and W.Util
@@ -88,12 +89,55 @@ local function FishingSkill()
 	return nil
 end
 
+-- A skill's range in the color of yours: red, nothing yet; yellow, a part of it; green, all of it.
+local function SkillRange(skill, low, high)
+	local color = skill >= high and GOOD or skill >= low and MIDDLE or LOW
+	return U.Colorize(low == high and tostring(low) or (low .. "-" .. high), color[1], color[2], color[3])
+end
+
+local GATHER_WORDS = { herb = "ZONE_HERBS", ore = "ZONE_MINING" }
+
+-- What grows on a map for your gathering trades (Gather.lua; nothing without Wanderer Professions).
+local function Gathered(map)
+	return ns.GatherZoneOn and ns.GatherZoneOn(map) or {}
+end
+
+-- The same, each plant and vein with the skill it asks (green: yours gathers it, red: not yet), under its
+-- trade's name; empty when there is nothing.
+function ns.ZoneGatherTip(map)
+	local lines = {}
+	for _, trade in ipairs(Gathered(map)) do
+		lines[#lines + 1] = { trade.job, MIDDLE[1], MIDDLE[2], MIDDLE[3] }
+		for _, node in ipairs(trade.nodes) do
+			local color = node.skill <= trade.rank and GOOD or LOW
+			lines[#lines + 1] = { node.name .. "  " .. node.skill, color[1], color[2], color[3] }
+		end
+	end
+	return lines
+end
+
+-- The detail under the mouse, over the words that give the facts: its owner sets the map (ns.ShowFactsHover).
+function ns.FactsHover(parent, words)
+	local hover = CreateFrame("Frame", nil, parent)
+	hover:SetAllPoints(words)
+	hover:EnableMouse(true)
+	Wanderer.Skin.Tooltip(hover, function(self) return ns.ZoneGatherTip(self.map) end, "ANCHOR_BOTTOM")
+	hover:Hide()
+	return hover
+end
+
+-- (there only when something is to be detailed: else the mouse goes through)
+function ns.ShowFactsHover(hover, map)
+	hover.map = map
+	hover:SetShown(map ~= nil and ns.ZoneGatherTip(map)[1] ~= nil)
+end
+
 -- A zone's facts, in words: its levels in the color of their difficulty for you (the quest log's own colors:
 -- yours inside the range, the nearer end's outside it), its fishing in yours (red: nothing bites yet, yellow:
--- some get away, green: none); nil when there is nothing to say.
+-- some get away, green: none), then its herbs and its veins the same way; nil when there is nothing to say.
 function ns.ZoneFacts(map)
 	local levels = W.ZoneLevels and W.ZoneLevels(map, true)
-	if type(levels) ~= "table" then return nil end
+	if type(levels) ~= "table" then levels = {} end
 	local parts = {}
 	if levels.low and levels.high then
 		local level = Clean(Safe(UnitLevel, "player")) or levels.low
@@ -102,12 +146,20 @@ function ns.ZoneFacts(map)
 		parts[#parts + 1] = ns.L.ZONE_LEVELS:format(U.Colorize(range, r, g, b))
 	end
 	local skill = levels.fishLow and FishingSkill()
-	if skill then
-		local color = skill >= levels.fishHigh and GOOD or skill >= levels.fishLow and MIDDLE or LOW
-		parts[#parts + 1] = ns.L.ZONE_FISHING:format(U.Colorize(levels.fishLow .. "-" .. levels.fishHigh, color[1], color[2], color[3]))
+	if skill then parts[#parts + 1] = ns.L.ZONE_FISHING:format(SkillRange(skill, levels.fishLow, levels.fishHigh)) end
+	for _, trade in ipairs(Gathered(map)) do
+		local word = ns.L[GATHER_WORDS[trade.kind]]
+		parts[#parts + 1] = word:format(SkillRange(trade.rank, trade.nodes[1].skill, trade.nodes[#trade.nodes].skill))
 	end
 	if not parts[1] then return nil end
 	return table.concat(parts, U.SEPARATOR)
+end
+
+local countHover -- (the herbs' and veins' detail, over those words)
+
+local function HideCount()
+	if count then count:Hide() end
+	if countHover then countHover:Hide() end
 end
 
 local function ShowCount(map, kind)
@@ -122,7 +174,7 @@ local function ShowCount(map, kind)
 		if settings.explored then seen, all = ns.ExploredCount(map) end
 		if seen then parts[#parts + 1] = ns.L.EXPLORED_COUNT:format(seen, all) end
 	end
-	if not parts[1] then return text:Hide() end
+	if not parts[1] then return HideCount() end
 	local bar = WorldMapFrame.NavBar
 	local list = type(bar.navList) == "table" and bar.navList
 	local last = list and list[#list]
@@ -134,6 +186,8 @@ local function ShowCount(map, kind)
 	end
 	text:SetText(table.concat(parts, U.SEPARATOR))
 	text:Show()
+	countHover = countHover or ns.FactsHover(bar, text)
+	ns.ShowFactsHover(countHover, settings.zoneFacts and kind == types.Zone and map or nil)
 end
 
 local DrawPiece, DrawZone
@@ -318,7 +372,7 @@ local function Provider()
 		-- (in a fight: the pieces put away, drawn again after it)
 		if InCombatLockdown() then
 			self:RemoveAllData()
-			if count then count:Hide() end
+			HideCount()
 			return U.AfterFight("world", ns.RefreshWorld)
 		end
 		self.pin:Refresh()

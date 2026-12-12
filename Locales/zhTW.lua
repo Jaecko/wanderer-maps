@@ -78,8 +78,8 @@ ns.LOCALES.zhTW = {
 	EXPLORED_COUNT = "已探索 %d / %d",
 	ZONE_LEVELS = "等級 %s",
 	ZONE_FISHING = "釣魚 %s",
-	ZONE_FACTS_OPTION = "在區域名稱旁顯示等級與釣魚",
-	ZONE_FACTS_OPTION_DESC = "在區域地圖上、地圖列的名稱旁：該區域的等級，以其對你的難度著色；如果你會釣魚，還有該水域要求的技能（紅色：還釣不到東西，黃色：有些會逃走，綠色：都逃不掉）。在 Forever 上遊戲兩者都不顯示。",
+	ZONE_FACTS_OPTION = "在區域名稱旁顯示等級和專業技能",
+	ZONE_FACTS_OPTION_DESC = "在區域地圖上，地圖列中區域名稱旁顯示：區域等級（顏色代表對你的難度）；會釣魚時，此地水域所需技能；安裝了 Wanderer Professions 時，依你學會的採集專業顯示草藥和礦脈所需技能（紅色：目前都採不了，黃色：只能採一部分，綠色：全部可採）。滑鼠停留可查看每種草藥和礦脈。",
 	SERVICES_OPTION = "地圖上的城鎮服務",
 	SERVICES_OPTION_DESC = "在區域與城鎮地圖上的小標記：你去過的旅店、郵箱、銀行、拍賣場和你職業的訓練師（你的任何角色，你的陣營），以及你陣營的飛行管理員。點擊即可前往其中之一。",
 	FLIGHT_NOTICE_OPTION = "你還不認識的飛行管理員",
@@ -343,4 +343,6 @@ ns.LOCALES.zhTW = {
 	SEARCH_MORE_TIP = "點擊顯示後面的結果（到最後一頁後回到第一頁）。",
 	ABANDON_ITEMS = "它的物品將被摧毀：%s。",
 	PINS_FIGHT = "你的筆記與路線將在戰鬥結束後回來。",
+	ZONE_HERBS = "草藥學 %s",
+	ZONE_MINING = "採礦 %s",
 }

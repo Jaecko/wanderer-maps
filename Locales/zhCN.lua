@@ -78,8 +78,8 @@ ns.LOCALES.zhCN = {
 	EXPLORED_COUNT = "已探索 %d / %d",
 	ZONE_LEVELS = "等级 %s",
 	ZONE_FISHING = "钓鱼 %s",
-	ZONE_FACTS_OPTION = "在区域名称旁显示等级与钓鱼",
-	ZONE_FACTS_OPTION_DESC = "在区域地图上、地图栏的名称旁：该区域的等级，以其对你的难度着色；如果你会钓鱼，还有该水域要求的技能（红色：还钓不到东西，黄色：有些会逃走，绿色：都逃不掉）。在 Forever 上游戏两者都不显示。",
+	ZONE_FACTS_OPTION = "在区域名称旁显示等级和专业技能",
+	ZONE_FACTS_OPTION_DESC = "在区域地图上，地图栏中区域名称旁显示：区域等级（颜色表示对你的难度）；会钓鱼时，这里的水域所需技能；安装了 Wanderer Professions 时，按你学会的采集专业显示草药和矿脉所需技能（红色：暂时都采不了，黄色：只能采一部分，绿色：全部可采）。鼠标悬停可查看每种草药和矿脉。",
 	SERVICES_OPTION = "地图上的城镇服务",
 	SERVICES_OPTION_DESC = "在区域和城镇地图上的小标记：你去过的旅店、邮箱、银行、拍卖行和你职业的训练师（你的任何角色，你的阵营），以及你阵营的飞行管理员。点击即可前往其中之一。",
 	FLIGHT_NOTICE_OPTION = "你还不认识的飞行管理员",
@@ -343,4 +343,6 @@ ns.LOCALES.zhCN = {
 	SEARCH_MORE_TIP = "点击显示后面的结果（到最后一页后回到第一页）。",
 	ABANDON_ITEMS = "它的物品将被摧毁：%s。",
 	PINS_FIGHT = "你的笔记和路线将在战斗结束后回来。",
+	ZONE_HERBS = "草药学 %s",
+	ZONE_MINING = "采矿 %s",
 }

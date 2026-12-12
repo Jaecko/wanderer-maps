@@ -1747,6 +1747,7 @@ local function ClearPanel()
 	for _, row in ipairs(ui.rows) do row:Hide() end
 	ui.objectives:SetText("")
 	ui.about:SetText("")
+	if ui.factsHover then ui.factsHover:Hide() end
 	ui.chip:Set(nil)
 	ui.chip2:Set(nil)
 	for _, button in ipairs({ ui.goButton, ui.addButton, ui.noteButton, ui.removeButton, ui.openButton, ui.backButton, ui.shareButton, ui.abandonButton, ui.rewards, ui.journal, ui.mapList }) do button:Hide() end
@@ -2142,6 +2143,10 @@ function DrawOverview()
 	if othersCapped then facts = facts ~= "" and (facts .. "\n" .. L.ATLAS_OTHERS_CAPPED) or L.ATLAS_OTHERS_CAPPED end
 	if ns.GatherCapped() and Shown("gather") then facts = facts ~= "" and (facts .. "\n" .. L.ATLAS_GATHER_CAPPED) or L.ATLAS_GATHER_CAPPED end
 	ui.about:SetText(facts)
+	if ns.FactsHover then
+		ui.factsHover = ui.factsHover or ns.FactsHover(ui.card, ui.about)
+		ns.ShowFactsHover(ui.factsHover, map and not Far(map) and map or nil)
+	end
 	DrawList(lists.map, MapEntries(), MAP_LIST_ABOVE, L.ATLAS_NO_QUEST)
 end
 

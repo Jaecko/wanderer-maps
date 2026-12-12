@@ -1,3 +1,8 @@
+# Wanderer Maps 1.3.66
+
+### New
+- Herbs and ore beside the zone's name (map bar and atlas), next to fishing, for your gathering trades: the skills the zone asks, in the color of what yours allows; hover to see each plant and vein with its skill. Needs Wanderer Professions 1.0.16.
+
 # Wanderer Maps 1.3.65
 
 ### New

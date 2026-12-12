@@ -78,8 +78,8 @@ ns.LOCALES.esES = {
 	EXPLORED_COUNT = "explorado %d / %d",
 	ZONE_LEVELS = "niveles %s",
 	ZONE_FISHING = "pesca %s",
-	ZONE_FACTS_OPTION = "Niveles y pesca junto al nombre de la zona",
-	ZONE_FACTS_OPTION_DESC = "En el mapa de una zona, junto a su nombre en la barra del mapa: sus niveles, en el color de su dificultad para ti, y, si pescas, la habilidad que piden sus aguas (rojo: aún no pica nada, amarillo: algunos escapan, verde: ninguno). El juego no dice ninguna de las dos cosas en Forever.",
+	ZONE_FACTS_OPTION = "Niveles y profesiones junto al nombre de la zona",
+	ZONE_FACTS_OPTION_DESC = "En el mapa de una zona, junto a su nombre en la barra del mapa: sus niveles, en el color de su dificultad para ti; si pescas, la habilidad que piden sus aguas; y con Wanderer Professions, para tus profesiones de recolección, la que piden sus hierbas y filones (rojo: nada para ti todavía, amarillo: solo una parte, verde: todo). Pasa el ratón para ver cada planta y cada filón.",
 	SERVICES_OPTION = "Los servicios de las ciudades en el mapa",
 	SERVICES_OPTION_DESC = "Pequeñas marcas en los mapas de zonas y ciudades: las posadas, buzones, bancos, casas de subastas e instructores de tu clase que has visitado (con cualquiera de tus personajes, tu bando), y los maestros de vuelo de tu bando. Un clic sigue a uno.",
 	FLIGHT_NOTICE_OPTION = "Un maestro de vuelo que no conoces",
@@ -343,4 +343,6 @@ ns.LOCALES.esES = {
 	SEARCH_MORE_TIP = "Clic para ver los siguientes resultados (tras los últimos, vuelves a los primeros).",
 	ABANDON_ITEMS = "Sus objetos serán destruidos: %s.",
 	PINS_FIGHT = "Tus notas y tu ruta vuelven tras el combate.",
+	ZONE_HERBS = "herboristería %s",
+	ZONE_MINING = "minería %s",
 }
