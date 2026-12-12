@@ -1,3 +1,8 @@
+# Wanderer Maps 1.3.65
+
+### New
+- Gathering tour: a key of its own (Options, Key Bindings, Wanderer Maps) begins it on the map you are on, or ends it, without opening the atlas. The arrow leads you from one herb or vein to the next, from afar, and moves on as soon as you have gathered.
+
 # Wanderer Maps 1.3.64
 
 ### Changed

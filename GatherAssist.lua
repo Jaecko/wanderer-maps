@@ -587,6 +587,21 @@ function ns.GatherTourToggle(map)
 	return ns.GatherTour(map)
 end
 
+-- The gathering tour from a key, without the atlas: begun on the map you are on (the arrow leads from herb to herb,
+-- vein to vein), ended when one goes on. Nothing to visit, or no gathering trade: said.
+BINDING_NAME_WANDERERMAPS_GATHER = L.GATHER_TOUR
+function WandererMaps_GatherTour()
+	if not ns.ready then return end
+	local settings = ns.Settings()
+	if not (settings and settings.enabled) then return end
+	if not (ns.GatherTourActive() or ns.GatherOn()) then
+		if W and W.Print then W.Print(L.GATHER_TOUR_NONE) end
+		return
+	end
+	ns.GatherTourToggle()
+	if ns.GatherAtlasDraw then ns.GatherAtlasDraw() end
+end
+
 -- The atlas -------------------------------------------------------------------------------------------------------------
 
 local TINT = { 0.4, 0.85, 0.5 } -- (a green of its own: the quests are blue, a creature's habitat red)

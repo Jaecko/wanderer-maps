@@ -11,4 +11,7 @@
 	<Binding name="WANDERERMAPS_JOURNAL">
 		WandererMaps_Journal()
 	</Binding>
+	<Binding name="WANDERERMAPS_GATHER">
+		WandererMaps_GatherTour()
+	</Binding>
 </Bindings>
