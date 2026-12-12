@@ -1,3 +1,8 @@
+# Wanderer Maps 1.3.67
+
+### Fixed
+- Atlas, on a continent: your quest zones are no longer drawn several times too large over neighbouring regions. Each one stays inside its zone, sized to it, with a smaller quest mark in the middle; where the zone is too small to hold one, the mark alone remains. Zone maps are unchanged.
+
 # Wanderer Maps 1.3.66
 
 ### New

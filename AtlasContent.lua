@@ -42,8 +42,11 @@ local ZONE_REACH, ZONE_LEVEL = 10, 0.31 -- a creature's habitat: how far a pack 
 -- ones stay apart): how far a zone reaches around a place (cells of the grid above; a place alone gets a readable one),
 -- how close two places must be to be one zone, how steep the edge is (height per cell, for the outline's interpolation),
 -- how long a group may be (a thing found everywhere is no ribbon), how many groups of a thing are kept (the densest),
--- and how much work a frame may do while they are made (cells).
-local ZONE_SHAPE = { margin = 3, alone = 4.5, link = 7, slope = 0.2, span = 22, clusters = 4, budget = 6000 }
+-- and how much work a frame may do while they are made (cells). On a continent the cells are many times wider than on a
+-- zone's map: a quest's disc takes its zone's size there (region: the zone's smallest side under which the quest's mark
+-- alone is left; share: of that side; least: the radius still read around the mark), never past the zone.
+local ZONE_SHAPE = { margin = 3, alone = 4.5, link = 7, slope = 0.2, span = 22, clusters = 4, budget = 6000,
+	region = 14, share = 0.12, least = 3 }
 local ZONE_COLOR = { 0.25, 0.55, 1 } -- the blue of the game's own quest areas
 local ZONE_FILL, ZONE_FILL_CHOSEN = 0.3, 0.46 -- the blue inside the zones (seen on snow too)
 local SHADOW_ALPHA, SHADOW_EXTRA = 0.6, 2.4 -- the dark line under each light one (and how much wider, in pixels)
@@ -258,6 +261,16 @@ end
 
 -- Your quests: where the creatures and objects they ask for stand, who takes them back; a quest the data does not
 -- know, or where the data has nothing on this map, keeps the one mark the game gives it. Never an empty map.
+-- The zone under a place of a continent's map, as { left, right, top, bottom } on that map (nil: none, the world's map).
+local function Region(map, x, y)
+	local info = C_Map.GetMapInfoAtPosition and Safe(C_Map.GetMapInfoAtPosition, map, x, y)
+	local zone = info and Clean(info.mapID)
+	if not zone or zone == map or Far(zone) then return nil end
+	local x0, x1, y0, y1 = Safe(C_Map.GetMapRectOnMap, zone, map)
+	x0, x1, y0, y1 = Clean(x0), Clean(x1), Clean(y0), Clean(y1)
+	return x0 and x1 and y0 and y1 and { x0, x1, y0, y1 } or nil
+end
+
 local function AddQuests(list, map)
 	if not Shown("quests") then return end
 	local quests = _G.WandererQuests
@@ -283,16 +296,22 @@ local function AddQuests(list, map)
 	local zoneMarks = {}
 	for _, mark in ipairs(marks) do zoneMarks[#zoneMarks + 1] = mark end
 	local onMap = QuestsOn(map)
+	local far = Far(map)
 	for _, quest in ipairs(onMap) do
 		if not (quest.done or marked[quest.id]) then
-			zoneMarks[#zoneMarks + 1] = { kind = "area", quest = quest.id, title = quest.title, unit = "game", x = quest.x, y = quest.y }
+			-- (a continent: within the zone it lies in, else its mark alone)
+			local region = far and Region(map, quest.x, quest.y) or nil
+			if region or not far then
+				zoneMarks[#zoneMarks + 1] = { kind = "area", quest = quest.id, title = quest.title, unit = "game", x = quest.x, y = quest.y, region = region }
+			end
 		end
 	end
 	ns.AtlasReadZones(zoneMarks)
 	for _, quest in ipairs(onMap) do
 		seen[quest.id] = true
 		-- (a quest with marks: its line in the panel only)
-		Add(list, { kind = "quest", quest = quest.id, x = quest.x, y = quest.y, title = quest.title, done = quest.done, onGame = true,
+		-- (on a continent a smaller mark: the zone around it stays seen)
+		Add(list, { kind = "quest", quest = quest.id, x = quest.x, y = quest.y, title = quest.title, done = quest.done, onGame = true, size = far and 16 or nil,
 			-- (a quest the data places only in part: its own mark kept, and the game's shape drawn)
 			hidden = marked[quest.id] ~= nil and not marked[quest.id].partial,
 			file = quest.done and COMPLETE_ICON or OBJECTIVE_ICON, level = 40, tip = { quest.title, ns.TipLine(quest.done and L.ATLAS_QUEST_DONE or L.ATLAS_QUEST_OPEN, "blue") } })
@@ -918,12 +937,21 @@ local Z = { entries = {}, entryCount = 0, unions = {}, unionCount = 0, queue = {
 -- The field's height falls from 1 inside to 0 outside, ZONE_LEVEL where the edge is. Returns the work done (cells).
 function ns.AtlasStampZones(field, wide, tall, list)
 	local shape, cost = ZONE_SHAPE, 0
+	local x0, x1, y0, y1, alone = 0, wide - 1, 0, tall - 1, shape.alone
+	local region = list.region
+	if region then
+		local side = math.min((region[2] - region[1]) * wide, (region[4] - region[3]) * tall)
+		if side < shape.region then return cost end
+		alone = math.max(shape.least, math.min(shape.alone, side * shape.share))
+		x0, x1 = math.max(x0, math.ceil(region[1] * wide)), math.min(x1, math.floor(region[2] * wide) - 1)
+		y0, y1 = math.max(y0, math.ceil(region[3] * tall)), math.min(y1, math.floor(region[4] * tall) - 1)
+	end
 	local function Stamp(ax, ay, bx, by, margin)
 		local pad = margin + ZONE_LEVEL / shape.slope + 1
 		local dx, dy = bx - ax, by - ay
 		local squared = dx * dx + dy * dy
-		for y = math.max(0, math.floor(math.min(ay, by) - pad)), math.min(tall - 1, math.ceil(math.max(ay, by) + pad)) do
-			for x = math.max(0, math.floor(math.min(ax, bx) - pad)), math.min(wide - 1, math.ceil(math.max(ax, bx) + pad)) do
+		for y = math.max(y0, math.floor(math.min(ay, by) - pad)), math.min(y1, math.ceil(math.max(ay, by) + pad)) do
+			for x = math.max(x0, math.floor(math.min(ax, bx) - pad)), math.min(x1, math.ceil(math.max(ax, bx) + pad)) do
 				cost = cost + 1
 				local along = squared > 0 and math.max(0, math.min(1, ((x - ax) * dx + (y - ay) * dy) / squared)) or 0
 				local distance = math.sqrt((x - ax - along * dx) ^ 2 + (y - ay - along * dy) ^ 2)
@@ -999,7 +1027,7 @@ function ns.AtlasStampZones(field, wide, tall, list)
 	end
 	for at = 1, count do
 		local group = Find(at)
-		if kept[group] then Stamp(list[at][1], list[at][2], list[at][1], list[at][2], box[group][5] == 1 and shape.alone or shape.margin) end
+		if kept[group] then Stamp(list[at][1], list[at][2], list[at][1], list[at][2], box[group][5] == 1 and alone or shape.margin) end
 	end
 	for _, link in ipairs(joined) do
 		if kept[Find(link[2])] then Stamp(list[link[2]][1], list[link[2]][2], list[link[3]][1], list[link[3]][2], shape.margin) end
@@ -1064,6 +1092,7 @@ function ns.AtlasReadZones(marks)
 			end
 			made.marks[#made.marks + 1] = mark
 			made.words[#made.words + 1] = mark.quest .. "," .. mark.x .. "," .. mark.y .. "," .. tostring(mark.words) .. "," .. tostring(mark.partial)
+				.. (mark.region and "," .. table.concat(mark.region, ",") or "")
 		end
 	end
 	if not order[1] then return end
@@ -1117,6 +1146,7 @@ function ns.AtlasReadZones(marks)
 				entry.word[thing] = entry.word[thing] or word
 				entry.places[thing] = entry.places[thing] or {}
 				table.insert(entry.places[thing], { mark.x * wide, mark.y * tall })
+				entry.places[thing].region = mark.region
 			end
 			for thing, places in pairs(entry.places) do
 				table.insert(Z.queue, function()
