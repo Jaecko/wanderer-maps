@@ -268,7 +268,7 @@ local function Region(map, x, y)
 	if not zone or zone == map or Far(zone) then return nil end
 	local x0, x1, y0, y1 = Safe(C_Map.GetMapRectOnMap, zone, map)
 	x0, x1, y0, y1 = Clean(x0), Clean(x1), Clean(y0), Clean(y1)
-	return x0 and x1 and y0 and y1 and { x0, x1, y0, y1 } or nil
+	return x0 and x1 and y0 and y1 and { x0, x1, y0, y1, map = map, zone = zone } or nil
 end
 
 local function AddQuests(list, map)
@@ -930,7 +930,7 @@ end
 -- worked out again), the whole surface by the map's, and the work of a first opening is spread over the frames
 -- (a few things a frame, the quest chosen first) with a quick fade when it is drawn.
 local Z = { entries = {}, entryCount = 0, unions = {}, unionCount = 0, queue = {}, rowSet = nil, mapSet = nil, litKey = "",
-	rows = 20, fadeTime = 0.2, stats = { frames = 0, maxUnits = 0, maxMs = 0, computed = 0, reused = 0, drawn = 0 } }
+	rows = 20, fadeTime = 0.2, ground = {}, stats = { frames = 0, maxUnits = 0, maxMs = 0, computed = 0, reused = 0, drawn = 0 } }
 
 -- The area around one thing asked: its places (grid coordinates) linked while they are close and the group stays small,
 -- a disc around each place and a band along each link (rounded, nothing else enclosed); the densest groups only.
@@ -946,6 +946,28 @@ function ns.AtlasStampZones(field, wide, tall, list)
 		x0, x1 = math.max(x0, math.ceil(region[1] * wide)), math.min(x1, math.floor(region[2] * wide) - 1)
 		y0, y1 = math.max(y0, math.ceil(region[3] * tall)), math.min(y1, math.floor(region[4] * tall) - 1)
 	end
+	-- (the rectangle holds the neighbours' land too: each cell asked of the game, once)
+	local cells
+	if region and region.zone then
+		local grid = region.map .. ":" .. wide .. "x" .. tall
+		cells = Z.ground[grid] or {}
+		Z.ground[grid] = cells
+	end
+	local function Own(x, y, key)
+		if not cells then return true end
+		local found = cells[key]
+		if found == nil then
+			local info = Safe(C_Map.GetMapInfoAtPosition, region.map, (x + 0.5) / wide, (y + 0.5) / tall)
+			found = info and Clean(info.mapID) or false
+			cells[key] = found
+		end
+		-- (a city or a cave of the zone counts as the zone)
+		while found and found ~= region.zone do
+			local info = Safe(C_Map.GetMapInfo, found)
+			found = info and Clean(info.parentMapID)
+		end
+		return found == region.zone
+	end
 	local function Stamp(ax, ay, bx, by, margin)
 		local pad = margin + ZONE_LEVEL / shape.slope + 1
 		local dx, dy = bx - ax, by - ay
@@ -959,7 +981,7 @@ function ns.AtlasStampZones(field, wide, tall, list)
 				if height > 0 then
 					local key = y * wide + x
 					height = math.min(1, height)
-					if height > (field[key] or 0) then field[key] = height end
+					if height > (field[key] or 0) and Own(x, y, key) then field[key] = height end
 				end
 			end
 		end
