@@ -605,6 +605,8 @@ end
 -- The atlas -------------------------------------------------------------------------------------------------------------
 
 local TINT = { 0.4, 0.85, 0.5 } -- (a green of its own: the quests are blue, a creature's habitat red)
+-- (a yellow for the red-green kind of colour vision, where that green and the habitat's red would blur)
+local TINT_SETS = { redgreen = { 0.96, 0.85, 0.35 } }
 local GRID = 36
 local drawn -- what the tint shows now: nothing is redone when nothing changed
 
@@ -635,7 +637,8 @@ local function DrawCells(ui)
 		-- (a lone place is no zone: two together, or a confirmed one)
 		if weight >= 2 then
 			local cell = ui.gatherPool:Acquire()
-			cell:SetColorTexture(TINT[1], TINT[2], TINT[3], 0.07 + 0.2 * math.min(1, weight / math.max(most, 1)))
+			local tint = W.Skin and rawget(W.Skin, "ModeSet") and W.Skin.ModeSet(TINT_SETS) or TINT
+			cell:SetColorTexture(tint[1], tint[2], tint[3], 0.07 + 0.2 * math.min(1, weight / math.max(most, 1)))
 			if cell.SetSnapToPixelGrid then
 				cell:SetSnapToPixelGrid(false)
 				cell:SetTexelSnappingBias(0)
