@@ -1800,7 +1800,10 @@ local function ClearPanel()
 	if ui.factsHover then ui.factsHover:Hide() end
 	ui.chip:Set(nil)
 	ui.chip2:Set(nil)
-	for _, button in ipairs({ ui.goButton, ui.addButton, ui.noteButton, ui.removeButton, ui.openButton, ui.backButton, ui.shareButton, ui.abandonButton, ui.rewards, ui.journal, ui.mapList }) do button:Hide() end
+	for _, button in ipairs({ ui.goButton, ui.addButton, ui.noteButton, ui.removeButton, ui.openButton, ui.backButton, ui.shareButton, ui.abandonButton, ui.rewards }) do button:Hide() end
+	-- (the lists of quests are put away after the drawing, only when not drawn again: hidden meanwhile, the search
+	-- you type in would lose its keyboard at each key)
+	for _, list in pairs(lists) do list.drawn = false end
 	if ui.voice then ui.voice:Hide() end
 end
 
@@ -2159,6 +2162,7 @@ end
 -- One list drawn: the search above, the lines kept, the scroll, a word when there is nothing (nothing found, or nothing at all).
 local function DrawList(list, entries, above, none)
 	list.frame:Show()
+	list.drawn = true
 	if list.search:GetText() ~= listQuery then list.search:SetText(listQuery) end
 	list.cross:SetShown(listQuery ~= "")
 	local kept = Filtered(entries)
@@ -2454,8 +2458,16 @@ local function DrawChosen()
 	end
 end
 
+local DrawPanel
 function ns.AtlasDrawPanel()
 	if not ui then return end
+	DrawPanel()
+	for _, list in pairs(lists) do
+		if not list.drawn then list.frame:Hide() end
+	end
+end
+
+function DrawPanel()
 	ClearPanel()
 	ui.tabs:Select(panelView)
 	-- (a creature's habitat shown: the panel is about it)
