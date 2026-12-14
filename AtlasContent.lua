@@ -2217,6 +2217,7 @@ function BuildList(frame, rows)
 	frame:SetScript("OnMouseWheel", function(_, delta)
 		list.offset = list.offset - delta * 2
 		ns.AtlasDrawPanel()
+		if Skin.RefreshHover then Skin.RefreshHover(list.frame) end
 	end)
 	list.cross = Skin.GlyphButton(frame, "close", 10, L.ATLAS_CLEAR, function()
 		list.search:SetText("")
@@ -2242,6 +2243,7 @@ function BuildList(frame, rows)
 	list.scroll = Skin.ScrollBar(frame, function(value)
 		list.offset = math.floor(value + 0.5)
 		ns.AtlasDrawPanel()
+		if Skin.RefreshHover then Skin.RefreshHover(list.frame) end
 	end)
 	list.scroll:SetPoint("TOPRIGHT", 0, -SEARCH_ROOM)
 	list.scroll:SetPoint("BOTTOMRIGHT")
