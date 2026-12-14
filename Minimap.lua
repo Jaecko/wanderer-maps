@@ -205,11 +205,9 @@ local function Named(pin)
 	pin:SetMouseClickEnabled(false)
 	pin:SetScript("OnEnter", function(self)
 		if not self.tip then return end
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:SetText(self.tip, GOLD[1], GOLD[2], GOLD[3])
-		GameTooltip:Show()
+		W.Skin.ShowTip(self, { { self.tip, GOLD[1], GOLD[2], GOLD[3] } }, "ANCHOR_RIGHT")
 	end)
-	pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	pin:SetScript("OnLeave", function(self) W.Skin.HideTip(self) end)
 end
 
 local function Pin(index)

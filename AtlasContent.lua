@@ -1632,11 +1632,9 @@ function ns.AtlasMember(at)
 	member:SetScript("OnEnter", function(self)
 		local name = self.unit and Clean(Safe(UnitName, self.unit))
 		if not name then return end
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:SetText(name, self.fill:GetVertexColor())
-		GameTooltip:Show()
+		Skin.ShowTip(self, { { name, self.fill:GetVertexColor() } }, "ANCHOR_RIGHT")
 	end)
-	member:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	member:SetScript("OnLeave", function(self) Skin.HideTip(self) end)
 	member:Hide()
 	ui.party[at] = member
 	ui.marks[#ui.marks + 1] = member
@@ -2906,14 +2904,13 @@ local function Crumb(n)
 		-- (a name cut short for the room: the whole of it under the mouse)
 		local cut = self.full and (not self.text.IsTruncated or self.text:IsTruncated())
 		if cut then
-			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-			GameTooltip:SetText(self.full, Skin.RGB(self.role))
-			GameTooltip:Show()
+			local r, g, b = Skin.RGB(self.role)
+			Skin.ShowTip(self, { { self.full, r, g, b } }, "ANCHOR_BOTTOM")
 		end
 	end)
 	crumb:SetScript("OnLeave", function(self)
 		self.text:SetTextColor(Skin.RGB(self.role))
-		if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+		Skin.HideTip(self)
 	end)
 	crumb:SetScript("OnClick", function(self)
 		if not self.map then return end
