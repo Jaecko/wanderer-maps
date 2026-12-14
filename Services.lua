@@ -129,11 +129,24 @@ local function IsInnkeeper()
 	return false
 end
 
--- A trainer of your class (not a craft's): its own class is yours.
+-- A trainer of your class (not a craft's, a weapon master or a pet trainer): what it teaches falls under the
+-- lines of your spellbook (a creature's own class says little: most trainers are warriors or mages to the game).
 local function IsClassTrainer()
 	if Clean(Safe(IsTradeskillTrainer)) then return false end
 	local class = Clean(select(2, Safe(UnitClass, "npc")))
-	return class ~= nil and class == MyClass()
+	if class ~= nil and class == MyClass() then return true end
+	local book, lines = C_SpellBook, {}
+	if not (book and book.GetNumSpellBookSkillLines and _G.GetTrainerServiceSkillLine) then return false end
+	for line = 2, Clean(Safe(book.GetNumSpellBookSkillLines)) or 0 do
+		local info = Safe(book.GetSpellBookSkillLineInfo, line)
+		local name = type(info) == "table" and Clean(info.name)
+		if name then lines[name] = true end
+	end
+	for index = 1, Clean(Safe(GetNumTrainerServices)) or 0 do
+		local line = Clean(Safe(_G.GetTrainerServiceSkillLine, index))
+		if line and lines[line] then return true end
+	end
+	return false
 end
 
 local LEARN = {
