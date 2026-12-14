@@ -201,7 +201,6 @@ local function Animate(elapsed)
 			offsetX, offsetY = anchorX - anchorMapX * Scale(), anchorY - anchorMapY * Scale()
 			Apply()
 			ns.AtlasDrawPins()
-			if Skin.RefreshHover then Skin.RefreshHover(ui.overlay) end
 		end
 		return
 	end

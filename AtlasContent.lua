@@ -875,6 +875,8 @@ function ns.AtlasDrawPins()
 		ui.pins[at].data = nil
 	end
 	if map then ns.AtlasPlacePins() end
+	-- (a pin under a still mouse may now carry another place: its tooltip read again)
+	if Skin.RefreshHover then Skin.RefreshHover(ui.overlay) end
 end
 
 local function ReadPins()
