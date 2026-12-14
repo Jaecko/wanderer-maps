@@ -602,7 +602,7 @@ local function AddMapTime(slot)
 	local plan = ns.FlightPlan(stops)
 	local c = (rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).text
 	GameTooltip:AddLine(L.FLIGHT_TIME:format((plan.guessed and "~" or "") .. ns.Clock(plan.total)), c[1], c[2], c[3])
-	GameTooltip:Show()
+	U.ShowTooltipAgain(GameTooltip)
 end
 
 local mapHooked = false
