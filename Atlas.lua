@@ -30,7 +30,6 @@ local DRAG_LEAST = 4 -- pixels before a press on the map is a drag
 local FOLLOW_EVERY = 0.1 -- seconds between two readings of where you are
 local EASTERN_KINGDOMS = 1415 -- (where nothing says where you are)
 -- The other addons that are this same big map: the key stays theirs.
-local SAME_JOB = { "OpenMap", "EndlessMap", "AzerothUnrolled", "Waymark", "ForeverMaps" }
 
 local window, ui
 local map, mapWide, mapTall -- the map shown, the size of its pictures
@@ -623,19 +622,12 @@ end
 -- back by itself when this is off.
 local keyOwner, takenKeys
 local TAKEN_KEYS = { TOGGLEWORLDMAP = "WANDERERMAPS_ATLAS", TOGGLEQUESTLOG = "WANDERERMAPS_JOURNAL" }
-local function SameJob()
-	local api = C_AddOns and C_AddOns.IsAddOnLoaded
-	for _, name in ipairs(SAME_JOB) do
-		if api and Clean(Safe(api, name)) then return true end
-	end
-	return false
-end
 
 function ns.AtlasPlaceKey()
 	if InCombatLockdown() then return U.AfterFight("mapsAtlasKey", ns.AtlasPlaceKey) end
 	local settings = ns.Settings()
 	local keys, words = {}, {}
-	if settings and settings.enabled and settings.atlas and GetBindingKey and not SameJob() then
+	if settings and settings.enabled and settings.atlas and GetBindingKey then
 		for game, ours in pairs(TAKEN_KEYS) do
 			for _, key in ipairs({ GetBindingKey(game) }) do
 				keys[key] = ours
@@ -677,7 +669,7 @@ local gameMapButton
 local function RefreshGameMapButton()
 	if not gameMapButton then return end
 	local settings = ns.Settings()
-	gameMapButton:SetShown(settings and settings.enabled and settings.atlas and not SameJob() and true or false)
+	gameMapButton:SetShown(settings and settings.enabled and settings.atlas and true or false)
 end
 
 -- (made once at login, never while the game's map is open: the controller interface watches what is made in it)
@@ -706,7 +698,7 @@ function ns.InitAtlas()
 		kit.PadStandIn({ micro = _G.QuestLogMicroButton, binding = "TOGGLEWORLDMAP",
 			wanted = function()
 				local settings = ns.Settings()
-				return settings and settings.enabled and settings.atlas and not SameJob()
+				return settings and settings.enabled and settings.atlas
 			end,
 			game = function() return _G.WorldMapFrame end,
 			open = function()

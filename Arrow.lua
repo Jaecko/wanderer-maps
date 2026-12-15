@@ -52,30 +52,6 @@ local function Lines(followed)
 	return followed.title, followed.map and U.MapName(followed.map) or ""
 end
 
--- Another addon's arrow on the screen (TomTom...): ours stays hidden, the look goes on for the steps reached and
--- the game's pin. (asked of Wanderer now and then, never ten times a second)
-local yieldsAt, yields = -math.huge, nil
-local function Yields()
-	if GetTime() - yieldsAt > 5 then
-		yieldsAt = GetTime()
-		yields = W.Yields and W.Yields("arrow") or nil
-	end
-	return yields
-end
-
--- A guide's own arrow on the screen now (RestedXP, Zygor): ours steps aside while it shows, never two arrows.
-local GUIDE_ARROWS = { "RXPG_ARROW", "ZygorGuidesViewerPointer_ArrowCtrl" }
-local function GuideArrow()
-	for _, name in ipairs(GUIDE_ARROWS) do
-		local frame = _G[name]
-		if type(frame) == "table" and frame.IsVisible and frame:IsVisible() then return true end
-	end
-	return false
-end
-
--- Another arrow on the screen: TomTom (Wanderer's own list) or a guide's.
-local function OtherArrow() return Yields() or GuideArrow() end
-
 -- The game's own marker in the world (its floating pin, with the distance) on the point followed (an
 -- option): moved leg by leg, taken away when nothing of yours is followed any more. The game has one pin
 -- only: one set by you or by another addon (a guide's waypoint) is never moved nor taken away; Wanderer Maps
@@ -121,18 +97,8 @@ function ns.ForeignPin()
 	return map ~= nil and not SamePoint(map, x, y)
 end
 
--- TomTom keeps the game's pin in step with its own waypoints: with it, Wanderer Maps never sets one (no tug of war).
-local function WithTomTom()
-	local addons = C_AddOns or {}
-	if addons.IsAddOnLoaded then
-		local ok, loaded = pcall(addons.IsAddOnLoaded, "TomTom")
-		if ok and loaded then return true end
-	end
-	return type(_G.TomTom) == "table"
-end
-
 -- Your corpse after a death (an option): while you are a ghost, the arrow points to it before anything followed;
--- gone at resurrection, the route followed again. Never with TomTom (its own) nor another arrow, nor ours off.
+-- gone at resurrection, the route followed again. Never with ours off.
 -- The game says where it lies on a map: the zone where you stand, else the maps around it.
 local CORPSE_REACH = 10
 local function CorpseOn(map)
@@ -148,7 +114,7 @@ end
 function ns.Corpse()
 	local settings = ns.Settings()
 	if not (settings and settings.enabled and settings.arrow and settings.corpse) then return nil end
-	if not Clean(Safe(UnitIsGhost, "player")) or WithTomTom() or OtherArrow() then return nil end
+	if not Clean(Safe(UnitIsGhost, "player")) then return nil end
 	local map = U.HereOnMap()
 	for _ = 1, 4 do
 		if not map or map == 0 then return nil end
@@ -162,7 +128,7 @@ end
 
 local function PlaceGamePin(followed)
 	local settings = ns.Settings()
-	local wanted = settings and settings.enabled and settings.gamePin and followed and followed.step and not WithTomTom()
+	local wanted = settings and settings.enabled and settings.gamePin and followed and followed.step
 	-- (another's pin: left as it is, and no longer ours to take away)
 	if ns.ForeignPin() then
 		if placed then SetPlaced(nil) end
@@ -202,7 +168,7 @@ function ns.Followed()
 		return { title = Words(step), map = step.map, x = step.x, y = step.y, step = true, goal = step, reach = ARRIVE }
 	end
 	-- (the game's pin is followed for the arrow only: with ours off or another shown, it is never taken away on arrival)
-	if settings.followGame and settings.arrow and not OtherArrow() and C_Map and C_Map.GetUserWaypoint then
+	if settings.followGame and settings.arrow and C_Map and C_Map.GetUserWaypoint then
 		local point = Safe(C_Map.GetUserWaypoint)
 		if type(point) == "table" and point.uiMapID and type(point.position) == "table" then
 			local x, y = Clean(point.position.x), Clean(point.position.y)
@@ -350,7 +316,7 @@ local function Look()
 	local route = ns.Followed()
 	PlaceGamePin(route)
 	local settings = ns.Settings()
-	local shown = settings and settings.arrow and not OtherArrow() and true or false
+	local shown = settings and settings.arrow and true or false
 	-- (a ghost: the corpse first, the route left as it is underneath)
 	local corpse = ns.Corpse()
 	local followed = corpse or route
