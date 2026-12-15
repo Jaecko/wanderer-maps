@@ -46,7 +46,13 @@ local ZONE_REACH, ZONE_LEVEL = 10, 0.31 -- a creature's habitat: how far a pack 
 -- zone's map: a quest's disc takes its zone's size there (region: the zone's smallest side under which the quest's mark
 -- alone is left; share: of that side; least: the radius still read around the mark), never past the zone.
 local ZONE_SHAPE = { margin = 3, alone = 4.5, link = 7, slope = 0.2, span = 22, clusters = 4, budget = 6000,
-	region = 14, share = 0.12, least = 3 }
+	region = 14, share = 0.12, least = 3,
+	frame = 1024, coarse = 4, near = 7, tries = 4, cost = 8, chunk = 150, kept = 60, bands = 3, merge = 2500 }
+-- The game's own shape of a quest is the source of its zone (a QuestPOIFrame of ours, of a fixed size, unseen, asked cell by cell where
+-- the area lies; ours is only how it is drawn): the frame's size, one cell in `coarse` first and then every cell round the edges, every
+-- cell within `near` of the quest's point (a small area), how many looks before "the game has none" (a frame may be ready a frame
+-- late), the work one cell asked costs, and how many a step may ask (the same table: `frame` to `kept`, then `bands`: the fill's
+-- bands, a third of a cell tall each, as wide as the outline at the band's top and at its bottom).
 local ZONE_COLOR = { 0.25, 0.55, 1 } -- the blue of the game's own quest areas
 local ZONE_FILL, ZONE_FILL_CHOSEN = 0.3, 0.46 -- the blue inside the zones (seen on snow too)
 local SHADOW_ALPHA, SHADOW_EXTRA = 0.6, 2.4 -- the dark line under each light one (and how much wider, in pixels)
@@ -297,16 +303,27 @@ local function AddQuests(list, map)
 	for _, mark in ipairs(marks) do zoneMarks[#zoneMarks + 1] = mark end
 	local onMap = QuestsOn(map)
 	local far = Far(map)
+	-- (the quests the game has an area of here: its shape is asked for them all, ours only when it has none)
+	-- (and where each one's progress stands: the objectives done, the game's area shrinks as they are)
+	local game = {}
+	local function Progress(id)
+		local flags = {}
+		for _, item in ipairs(Objectives(id)) do flags[#flags + 1] = item.done and "1" or "0" end
+		return table.concat(flags)
+	end
 	for _, quest in ipairs(onMap) do
-		if not (quest.done or marked[quest.id]) then
+		if not quest.done then
 			-- (a continent: within the zone it lies in, else its mark alone)
 			local region = far and Region(map, quest.x, quest.y) or nil
 			if region or not far then
-				zoneMarks[#zoneMarks + 1] = { kind = "area", quest = quest.id, title = quest.title, unit = "game", x = quest.x, y = quest.y, region = region }
+				game[quest.id] = { x = quest.x, y = quest.y, region = region, progress = Progress(quest.id) }
+				if not marked[quest.id] then
+					zoneMarks[#zoneMarks + 1] = { kind = "area", quest = quest.id, title = quest.title, unit = "game", x = quest.x, y = quest.y, region = region }
+				end
 			end
 		end
 	end
-	ns.AtlasReadZones(zoneMarks)
+	ns.AtlasReadZones(zoneMarks, game)
 	for _, quest in ipairs(onMap) do
 		seen[quest.id] = true
 		-- (a quest with marks: its line in the panel only)
@@ -932,7 +949,8 @@ end
 -- worked out again), the whole surface by the map's, and the work of a first opening is spread over the frames
 -- (a few things a frame, the quest chosen first) with a quick fade when it is drawn.
 local Z = { entries = {}, entryCount = 0, unions = {}, unionCount = 0, queue = {}, rowSet = nil, mapSet = nil, litKey = "",
-	rows = 20, fadeTime = 0.2, ground = {}, stats = { frames = 0, maxUnits = 0, maxMs = 0, computed = 0, reused = 0, drawn = 0 } }
+	rows = 20, fadeTime = 0.2, ground = {}, shapes = {}, shapeCount = 0,
+	stats = { frames = 0, maxUnits = 0, maxMs = 0, computed = 0, reused = 0, drawn = 0, sampled = 0, samples = 0, sampleMs = 0 } }
 
 -- The area around one thing asked: its places (grid coordinates) linked while they are close and the group stays small,
 -- a disc around each place and a band along each link (rounded, nothing else enclosed); the densest groups only.
@@ -1080,12 +1098,21 @@ function Z.Hills(field, wide, tall, list)
 end
 
 -- One quest's zones joined to the map's (its fields kept for the owners of a cell, the words under the mouse, the union).
-function Z.Merge(z, quest, entry)
-	z.quests[quest] = entry.info
+-- A big shape is joined a few thousand cells a step: `state` is where the last step stopped.
+function Z.Merge(z, quest, entry, state)
 	local cost = 0
-	for thing, field in pairs(entry.fields) do
+	if not state then
+		z.quests[quest] = entry.info
+		if entry.shape then z.step = 1 end
+		state = { things = {}, at = 1 }
+		for thing in pairs(entry.fields) do state.things[#state.things + 1] = thing end
+	end
+	while state.things[state.at] do
+		local thing = state.things[state.at]
+		local field = entry.fields[thing]
 		z.fields[thing], z.fieldQuest[thing], z.fieldWord[thing] = field, quest, entry.word[thing]
-		for key, height in pairs(field) do
+		local key, height = next(field, state.last)
+		while key ~= nil do
 			cost = cost + 1
 			if height >= ZONE_LEVEL then
 				local owners = z.cells[key] or {}
@@ -1093,18 +1120,216 @@ function Z.Merge(z, quest, entry)
 				owners[quest] = true
 				if height > (z.union[key] or 0) then z.union[key] = height end
 			end
+			state.last = key
+			if cost >= ZONE_SHAPE.merge then
+				table.insert(Z.queue, 1, function() return Z.Merge(z, quest, entry, state) end)
+				return cost
+			end
+			key, height = next(field, key)
 		end
+		state.at, state.last = state.at + 1, nil
 	end
 	z.merged[quest] = true
 	Z.litDirty = true
 	return cost
 end
 
--- The quests' places by quest, then the work: a step for each thing asked (what is not kept already), a step to join
--- each quest, one to finish, then the drawing.
-function ns.AtlasReadZones(marks)
+-- The game's shape of a quest -------------------------------------------------------------------------------------
+-- One frame of ours, kept: a fixed size whatever the zoom, unseen, no mouse. A quest at a time is drawn on it, then the
+-- grid's cells are asked (the game's answer for a point is the quest's id when the point is in its area).
+function Z.ShapeFrame()
+	if Z.frame == nil then
+		local ok, made = pcall(CreateFrame, "QuestPOIFrame", nil, UIParent)
+		if ok and made and made.DrawBlob and made.UpdateMouseOverTooltip then
+			made:SetSize(ZONE_SHAPE.frame, ZONE_SHAPE.frame)
+			made:SetPoint("CENTER", UIParent, "CENTER")
+			made:SetAlpha(0)
+			made:EnableMouse(false)
+			made:Show()
+			Z.frame = made
+		else
+			Z.frame = false
+		end
+	end
+	return Z.frame or nil
+end
+
+function Z.KeepShape(key, verdict)
+	if Z.shapeCount >= ZONE_SHAPE.kept then Z.shapes, Z.shapeCount = {}, 0 end
+	Z.shapes[key], Z.shapeCount = verdict, Z.shapeCount + 1
+	Z.stats.sampled = Z.stats.sampled + 1
+end
+
+-- The work of one quest: { quest, map, wide, tall, key, ... } (nothing is asked until its first step).
+function Z.ShapeJob(quest, game, wide, tall)
+	local frame = Z.ShapeFrame()
+	local job = { quest = quest, key = game.key, map = ns.AtlasMap(), wide = wide, tall = tall, frame = frame, phase = "draw", tries = 1,
+		x0 = 0, x1 = wide - 1, y0 = 0, y1 = tall - 1, px = game.x * wide, py = game.y * tall, spent = 0, samples = 0, ms = 0, draws = 0,
+		seen = {}, inside = {}, count = 0 }
+	local region = game.region
+	if region then
+		job.x0, job.x1 = math.max(0, math.ceil(region[1] * wide)), math.min(wide - 1, math.floor(region[2] * wide) - 1)
+		job.y0, job.y1 = math.max(0, math.ceil(region[3] * tall)), math.min(tall - 1, math.floor(region[4] * tall) - 1)
+	end
+	job.nw, job.nh = math.ceil(wide / ZONE_SHAPE.coarse), math.ceil(tall / ZONE_SHAPE.coarse)
+	if not frame or job.x1 < job.x0 or job.y1 < job.y0 then
+		Z.KeepShape(job.key, { cells = 0, tries = 0, samples = 0, ms = 0, why = frame and "region" or "frame" })
+		job.finished = true
+	end
+	return job
+end
+
+function Z.ShapeCell(job, x, y)
+	local key = y * job.wide + x
+	local seen = job.seen[key]
+	if seen == nil then
+		local frame = job.frame
+		seen = Clean((Safe(frame.UpdateMouseOverTooltip, frame, (x + 0.5) / job.wide, (y + 0.5) / job.tall))) == job.quest
+		job.seen[key] = seen
+		job.samples, job.spent = job.samples + 1, job.spent + ZONE_SHAPE.cost
+		if seen then
+			job.inside[key] = true
+			job.count = job.count + 1
+		end
+	end
+	return seen
+end
+
+function Z.ShapeAllowed(job, x, y) return x >= job.x0 and x <= job.x1 and y >= job.y0 and y <= job.y1 end
+
+-- A coarse node (one cell in `coarse`): is it in the shape? (nodes off the grid or the region are out)
+function Z.ShapeNode(job, i, j)
+	local step = ZONE_SHAPE.coarse
+	local x, y = i * step, j * step
+	return x < job.wide and y < job.tall and job.seen[y * job.wide + x] == true
+end
+
+-- The answer kept: the cells, smoothed (a 1-2-1 kernel each way) so that the outline is a curve and not a stair; the field's
+-- height is scaled so that ZONE_LEVEL is where the smoothed value is a half: the outline lies on the cells' edge, not outside.
+function Z.ShapeField(job)
+	local field, sums, wide, tall = {}, {}, job.wide, job.tall
+	for key in pairs(job.inside) do
+		local x, y = key % wide, math.floor(key / wide)
+		for dy = -1, 1 do
+			for dx = -1, 1 do
+				local nx, ny = x + dx, y + dy
+				if nx >= 0 and nx < wide and ny >= 0 and ny < tall then
+					local at = ny * wide + nx
+					sums[at] = (sums[at] or 0) + (dx == 0 and 2 or 1) * (dy == 0 and 2 or 1) / 16
+				end
+			end
+		end
+	end
+	for at, sum in pairs(sums) do field[at] = math.min(1, sum * 2 * ZONE_LEVEL) end
+	return field
+end
+
+-- One step of a quest's work: the draw, the cells near its point, the coarse nodes, the cells round the edges (a chunk of
+-- cells a step). Nothing found: the frame may be ready a frame late, so the draw is made again a frame later, a few times.
+function Z.ShapeRun(job)
+	local clock = _G.debugprofilestop
+	local started = clock and clock()
+	local step = ZONE_SHAPE.coarse
+	local before = job.spent
+	local limit = before + ZONE_SHAPE.chunk * ZONE_SHAPE.cost
+	local hold
+	while not job.finished and job.spent < limit and not hold do
+		local phase, frame = job.phase, job.frame
+		if phase == "draw" then
+			Safe(frame.SetMapID, frame, job.map)
+			Safe(frame.DrawNone, frame)
+			Safe(frame.DrawBlob, frame, job.quest, true)
+			job.draws = job.draws + 1
+			job.seen, job.inside, job.count, job.at = {}, {}, 0, 0
+			job.phase = "near"
+		elseif phase == "near" then
+			local reach = ZONE_SHAPE.near
+			for y = math.max(job.y0, math.floor(job.py - reach)), math.min(job.y1, math.ceil(job.py + reach)) do
+				for x = math.max(job.x0, math.floor(job.px - reach)), math.min(job.x1, math.ceil(job.px + reach)) do
+					if (x - job.px) ^ 2 + (y - job.py) ^ 2 <= reach * reach then Z.ShapeCell(job, x, y) end
+				end
+			end
+			-- (a look again after a wait: found now, the whole work is done; found nothing, one more wait)
+			if job.probe and job.count == 0 then
+				job.phase = "retry"
+			else
+				job.probe, job.phase = nil, "coarse"
+			end
+		elseif phase == "coarse" then
+			local total = job.nw * job.nh
+			while job.at < total and job.spent < limit do
+				local i, j = job.at % job.nw, math.floor(job.at / job.nw)
+				job.at = job.at + 1
+				if Z.ShapeAllowed(job, i * step, j * step) then Z.ShapeCell(job, i * step, j * step) end
+			end
+			if job.at >= total then job.phase, job.at = job.count == 0 and "retry" or "refine", 0 end
+		elseif phase == "refine" then
+			-- (a block of cells between four nodes: the same answer at its four corners, the same for all its cells; else each is asked)
+			local total = job.nw * job.nh
+			while job.at < total and job.spent < limit do
+				local i, j = job.at % job.nw, math.floor(job.at / job.nw)
+				job.at = job.at + 1
+				local a, b, c, d = Z.ShapeNode(job, i, j), Z.ShapeNode(job, i + 1, j), Z.ShapeNode(job, i, j + 1), Z.ShapeNode(job, i + 1, j + 1)
+				local sure = a == b and b == c and c == d
+				if not sure or a then
+					for y = math.max(job.y0, j * step), math.min(job.y1, job.tall - 1, j * step + step - 1) do
+						for x = math.max(job.x0, i * step), math.min(job.x1, job.wide - 1, i * step + step - 1) do
+							if not sure then
+								Z.ShapeCell(job, x, y)
+							elseif not job.inside[y * job.wide + x] then
+								job.inside[y * job.wide + x] = true
+								job.count = job.count + 1
+								job.spent = job.spent + 1
+							end
+						end
+					end
+				end
+			end
+			if job.at >= total then job.phase = "smooth" end
+		elseif phase == "smooth" then
+			job.spent = job.spent + job.count * 2
+			job.field = Z.ShapeField(job)
+			job.finished = true
+		else -- retry
+			if job.tries >= ZONE_SHAPE.tries then
+				job.finished = true
+			else
+				job.tries, job.probe, job.phase = job.tries + 1, true, "draw"
+				hold = true
+			end
+		end
+	end
+	if clock then job.ms = job.ms + clock() - started end
+	if job.finished then
+		Z.stats.samples, Z.stats.sampleMs = Z.stats.samples + job.samples, Z.stats.sampleMs + job.ms
+		Z.KeepShape(job.key, { field = job.field, cells = job.field and job.count or 0, tries = job.tries, draws = job.draws, samples = job.samples, ms = job.ms })
+	end
+	-- (a wait: the work goes on in the next frame, the others of this one are not held)
+	if hold then Z.hold = true end
+	return job.spent - before
+end
+
+-- The queue's step of a quest: its work goes on, a step at a time, until done (nothing when its answer is kept).
+function Z.ShapeWork(quest, game, wide, tall)
+	local job
+	local function Step()
+		if Z.shapes[game.key] then return 0 end
+		job = job or Z.ShapeJob(quest, game, wide, tall)
+		if job.finished then return 0 end
+		local cost = Z.ShapeRun(job)
+		if not job.finished then table.insert(Z.queue, 1, Step) end
+		return cost
+	end
+	return Step
+end
+
+-- The quests' places by quest, then the work: for a quest the game has a shape of, the game's answer (a few steps); a
+-- step for each thing asked (what is not kept already) when it has none, a step to join each quest, one to finish,
+-- then the drawing. `game`: { quest -> { x, y, region, progress } } the quests of this map the game may have a shape of.
+function ns.AtlasReadZones(marks, game)
 	local mapWide, mapTall = ns.AtlasMapSize()
 	if not mapWide then return end
+	local wide, tall = GRID_WIDE, math.max(1, math.floor(GRID_WIDE * mapTall / mapWide + 0.5))
 	local order, group = {}, {}
 	for _, mark in ipairs(marks) do
 		if mark.kind ~= "turnin" then
@@ -1113,6 +1338,11 @@ function ns.AtlasReadZones(marks)
 				made = { marks = {}, words = {} }
 				group[mark.quest] = made
 				order[#order + 1] = mark.quest
+				local own = game and game[mark.quest]
+				if own then
+					made.game = { x = own.x, y = own.y, region = own.region,
+						key = table.concat({ tostring(ns.AtlasMap()), mark.quest, own.progress or "", wide, tall, own.region and table.concat(own.region, ",") or "" }, ":") }
+				end
 			end
 			made.marks[#made.marks + 1] = mark
 			made.words[#made.words + 1] = mark.quest .. "," .. mark.x .. "," .. mark.y .. "," .. tostring(mark.words) .. "," .. tostring(mark.partial)
@@ -1128,8 +1358,9 @@ function ns.AtlasReadZones(marks)
 	end)
 	local words = { mapWide, mapTall }
 	for _, quest in ipairs(order) do
-		group[quest].sig = mapWide .. "x" .. mapTall .. ":" .. table.concat(group[quest].words, ";")
-		words[#words + 1] = group[quest].sig
+		local made = group[quest]
+		made.sig = mapWide .. "x" .. mapTall .. ":" .. table.concat(made.words, ";") .. (made.game and ("#" .. made.game.key) or "")
+		words[#words + 1] = made.sig
 	end
 	local signature = table.concat(words, "#")
 	local current = Z.current
@@ -1139,7 +1370,6 @@ function ns.AtlasReadZones(marks)
 		return
 	end
 	local kept = Z.unions[signature]
-	local wide, tall = GRID_WIDE, math.max(1, math.floor(GRID_WIDE * mapTall / mapWide + 0.5))
 	if kept then
 		zones, Z.current, Z.queue = kept, kept, {}
 		if Z.drawn ~= kept then Z.DrawSteps(kept) end
@@ -1149,6 +1379,12 @@ function ns.AtlasReadZones(marks)
 	local z = { wide = wide, tall = tall, cells = {}, union = {}, quests = {}, fields = {}, fieldQuest = {}, fieldWord = {}, merged = {},
 		signature = signature, habitat = isHabitat or nil }
 	Z.queue = {}
+	local function Keep(entry, key)
+		entry.places = nil
+		Z.stats.computed = Z.stats.computed + 1
+		if Z.entryCount >= 150 then Z.entries, Z.entryCount = {}, 0 end
+		Z.entries[key], Z.entryCount = entry, Z.entryCount + 1
+	end
 	for _, quest in ipairs(order) do
 		local made = group[quest]
 		local key = made.sig
@@ -1172,20 +1408,42 @@ function ns.AtlasReadZones(marks)
 				table.insert(entry.places[thing], { mark.x * wide, mark.y * tall })
 				entry.places[thing].region = mark.region
 			end
+			-- (the data's way: a zone around the packs of each thing asked, or the disc round the game's one point)
+			local steps = {}
 			for thing, places in pairs(entry.places) do
-				table.insert(Z.queue, function()
+				steps[#steps + 1] = function()
 					local field = {}
 					entry.fields[thing] = field
 					return isHabitat and Z.Hills(field, wide, tall, places) or ns.AtlasStampZones(field, wide, tall, places)
-				end)
+				end
 			end
-			table.insert(Z.queue, function()
-				entry.places = nil
-				Z.stats.computed = Z.stats.computed + 1
-				if Z.entryCount >= 150 then Z.entries, Z.entryCount = {}, 0 end
-				Z.entries[key], Z.entryCount = entry, Z.entryCount + 1
+			steps[#steps + 1] = function()
+				Keep(entry, key)
 				return Z.Merge(z, quest, entry)
-			end)
+			end
+			local gamed = made.game
+			if gamed then
+				-- (nothing of the quest is shown while the game is asked: no zone that would be taken back)
+				table.insert(Z.queue, Z.ShapeWork(quest, gamed, wide, tall))
+				table.insert(Z.queue, function()
+					local verdict = Z.shapes[gamed.key]
+					if verdict and verdict.field then
+						local thing = tostring(quest) .. "|game"
+						entry.fields, entry.word, entry.shape = { [thing] = verdict.field }, { [thing] = entry.info.words[1] }, true
+						entry.info.source = { from = "jeu", cells = verdict.cells, ms = verdict.ms, tries = verdict.tries }
+						Keep(entry, key)
+						return Z.Merge(z, quest, entry)
+					end
+					local data = false
+					for _, mark in ipairs(made.marks) do data = data or mark.kind ~= "area" end
+					entry.info.source = { from = data and "donnees" or "point", cells = 0, ms = verdict and verdict.ms or 0, tries = verdict and verdict.tries or 0,
+						why = verdict and verdict.why }
+					for at = #steps, 1, -1 do table.insert(Z.queue, 1, steps[at]) end
+					return 1
+				end)
+			else
+				for _, step in ipairs(steps) do table.insert(Z.queue, step) end
+			end
 		end
 	end
 	table.insert(Z.queue, function()
@@ -1203,41 +1461,93 @@ local function ZoneOwners(x, y)
 	return zones and zones.cells[math.floor(y * zones.tall) * zones.wide + math.floor(x * zones.wide)] or nil
 end
 
--- Strips of the cells a test says are inside, row by row (the rows y0 to y1): one texture for a run of cells.
-function Z.Strips(pool, z, y0, y1, inside, r, g, b, alpha)
-	local mapWide, mapTall = ns.AtlasMapSize()
-	local cellWide, cellTall = mapWide / z.wide, mapTall / z.tall
-	local wide = z.wide
-	for y = y0, y1 do
-		local run, from = false, 0
-		for x = 0, wide do
-			local now = x < wide and inside(y * wide + x)
-			if now ~= run then
-				if run then
-					local strip = pool:Acquire()
-					strip:SetColorTexture(r, g, b, alpha)
-					if strip.SetSnapToPixelGrid then
-						strip:SetSnapToPixelGrid(false)
-						strip:SetTexelSnappingBias(0)
-					end
-					strip:ClearAllPoints()
-					strip:SetSize((x - from) * cellWide, cellTall)
-					strip:SetPoint("TOPLEFT", ui.world, "TOPLEFT", from * cellWide, -y * cellTall)
-					strip:Show()
+-- The surface inside an outline, from the outline's own segments (so the fill is exactly what the line encloses): bands
+-- a third of a cell tall, each as wide as the outline is at the band's top and at its bottom (never past the line), and
+-- the neighbours of the same width one texture. The scan lines first: where each crosses the segments.
+function Z.Cross(segs)
+	local cross, low, high, cost = {}, math.huge, -math.huge, 0
+	for _, seg in ipairs(segs) do
+		local xa, ya, xb, yb = seg[1], seg[2], seg[3], seg[4]
+		if ya ~= yb then
+			if ya > yb then xa, ya, xb, yb = xb, yb, xa, ya end
+			local first, last = math.ceil(ya * ZONE_SHAPE.bands), math.ceil(yb * ZONE_SHAPE.bands) - 1
+			for line = first, last do
+				local list = cross[line]
+				if not list then
+					list = {}
+					cross[line] = list
 				end
-				run, from = now, x
+				list[#list + 1] = xa + (xb - xa) * (line / ZONE_SHAPE.bands - ya) / (yb - ya)
+				cost = cost + 1
 			end
+			if last >= first then low, high = math.min(low, first), math.max(high, last) end
 		end
 	end
-	return (y1 - y0 + 1) * wide / 4 -- (a cell looked at is cheap)
+	for _, list in pairs(cross) do table.sort(list) end
+	return cross, low, high, cost
 end
 
--- The outline where a height crosses the level, between the grid's points (rows y0 to y1): a light line over a dark
--- one, kept thin on the screen by AtlasRescaleZones. Returns how many lines are used now, and the work.
-function Z.Outline(z, Height, layer, lines, used, y0, y1, color, alpha, width)
+-- Where two lists of spans (from, to, from, to...) overlap.
+function Z.Meet(a, b)
+	local out, i, j = {}, 1, 1
+	while a[i + 1] and b[j + 1] do
+		local from, to = math.max(a[i], b[j]), math.min(a[i + 1], b[j + 1])
+		if to > from then
+			out[#out + 1] = from
+			out[#out + 1] = to
+		end
+		if a[i + 1] < b[j + 1] then i = i + 2 else j = j + 2 end
+	end
+	return out
+end
+
+-- The bands between the scan lines first and last + 1.
+function Z.Bands(pool, z, cross, first, last, r, g, b, alpha)
 	local mapWide, mapTall = ns.AtlasMapSize()
 	local cellWide, cellTall = mapWide / z.wide, mapTall / z.tall
-	local step = LINE_STEP
+	local open, cost = {}, 0
+	local function Emit(run)
+		local strip = pool:Acquire()
+		strip:SetColorTexture(r, g, b, alpha)
+		if strip.SetSnapToPixelGrid then
+			strip:SetSnapToPixelGrid(false)
+			strip:SetTexelSnappingBias(0)
+		end
+		strip:ClearAllPoints()
+		strip:SetSize((run.to - run.from) * cellWide, (run.bottom - run.top) / ZONE_SHAPE.bands * cellTall)
+		strip:SetPoint("TOPLEFT", ui.world, "TOPLEFT", run.from * cellWide, -run.top / ZONE_SHAPE.bands * cellTall)
+		strip:Show()
+	end
+	for band = first, last do
+		local spans = Z.Meet(cross[band] or {}, cross[band + 1] or {})
+		local now = {}
+		for at = 1, #spans - 1, 2 do
+			local key = ("%.4f:%.4f"):format(spans[at], spans[at + 1])
+			local run = open[key]
+			if run then
+				run.bottom = band + 1
+			else
+				run = { from = spans[at], to = spans[at + 1], top = band, bottom = band + 1 }
+			end
+			now[key] = run
+		end
+		for key, run in pairs(open) do
+			if not now[key] then Emit(run) end
+		end
+		open = now
+		cost = cost + z.wide / 12 + #spans
+	end
+	for _, run in pairs(open) do Emit(run) end
+	return cost
+end
+
+-- The outline where a height crosses the level, between the grid's points (rows y0 to y1, `size` cells between two
+-- points): a light line over a dark one, kept thin on the screen by AtlasRescaleZones. Returns how many lines are used
+-- now, and the work; the segments go to `segs` (the fill's).
+function Z.Outline(z, Height, layer, lines, used, y0, y1, color, alpha, width, size, segs)
+	local mapWide, mapTall = ns.AtlasMapSize()
+	local cellWide, cellTall = mapWide / z.wide, mapTall / z.tall
+	local step = size or LINE_STEP
 	local scale = ns.AtlasScale()
 	local function Cross(from, to) return (ZONE_LEVEL - from) / (to - from) end
 	local cost = 0
@@ -1262,6 +1572,7 @@ function Z.Outline(z, Height, layer, lines, used, y0, y1, color, alpha, width)
 						line.shadow = layer:CreateLine(nil, "ARTWORK", nil, 2)
 					end
 					local from, to = sides[pair:sub(1, 1)], sides[pair:sub(2, 2)]
+					if segs then segs[#segs + 1] = { from[1] + 0.5, from[2] + 0.5, to[1] + 0.5, to[2] + 0.5 } end
 					line:SetColorTexture(color[1], color[2], color[3], alpha)
 					line.base = width
 					line:SetThickness(width / scale)
@@ -1290,19 +1601,20 @@ function Z.HideFrom(lines, from)
 	end
 end
 
--- The whole map's surface, drawn in slices of rows: the fill, then the outline, then the fade in.
+-- The whole map's surface, drawn in slices of rows: the outline (its segments kept), then the fill from them, then the fade in.
 function Z.DrawSteps(z)
 	Z.queue = Z.queue or {}
 	local queue = Z.queue
 	local isHabitat = z.habitat
-	local union, level = z.union, ZONE_LEVEL
-	local function Inside(key) return (union[key] or 0) >= level end
+	local union = z.union
+	local size = z.step or LINE_STEP
 	local function Height(x, y)
 		if x < 0 or y < 0 or x >= z.wide or y >= z.tall then return 0 end
 		return union[y * z.wide + x] or 0
 	end
 	local fill = isHabitat and HABITAT_COLOR or ZONE_COLOR
 	local edge = isHabitat and HABITAT_EDGE or { ZONE_COLOR[1] + 0.25, ZONE_COLOR[2] + 0.25, 1 }
+	local segs = {}
 	queue[#queue + 1] = function()
 		if zones ~= z then return 0 end
 		ui.zonePool:ReleaseAll()
@@ -1310,21 +1622,33 @@ function Z.DrawSteps(z)
 		ui.zoneLayer:SetAlpha(0)
 		return 1
 	end
-	for y0 = 0, z.tall - 1, Z.rows do
-		queue[#queue + 1] = function()
-			if zones ~= z then return 0 end
-			return Z.Strips(ui.zonePool, z, y0, math.min(z.tall - 1, y0 + Z.rows - 1), Inside, fill[1], fill[2], fill[3], isHabitat and HABITAT_FILL or ZONE_FILL)
-		end
-	end
 	local used = 0
-	for y0 = -LINE_STEP, z.tall, Z.rows do
+	-- (a finer outline has more points to a row and more rows: fewer rows in a slice, the same work)
+	local rows = math.floor(Z.rows * (size / LINE_STEP) ^ 2)
+	for y0 = -size, z.tall, rows do
 		queue[#queue + 1] = function()
 			if zones ~= z then return 0 end
 			local cost
-			used, cost = Z.Outline(z, Height, ui.zoneLineLayer, ui.zoneLines, used, y0, math.min(z.tall, y0 + Z.rows - LINE_STEP), edge,
-				isHabitat and 0.9 or LINE_ALPHA, LINE_WIDTH)
+			used, cost = Z.Outline(z, Height, ui.zoneLineLayer, ui.zoneLines, used, y0, math.min(z.tall, y0 + rows - size), edge,
+				isHabitat and 0.9 or LINE_ALPHA, LINE_WIDTH, size, segs)
 			return cost
 		end
+	end
+	queue[#queue + 1] = function()
+		if zones ~= z then return 0 end
+		local cross, low, high, cost = Z.Cross(segs)
+		segs = nil
+		-- (the bands, in slices, right after this step)
+		local at = 1
+		for first = low, high - 1, Z.rows * ZONE_SHAPE.bands do
+			table.insert(Z.queue, at, function()
+				if zones ~= z then return 0 end
+				return Z.Bands(ui.zonePool, z, cross, first, math.min(high - 1, first + Z.rows * ZONE_SHAPE.bands - 1), fill[1], fill[2], fill[3],
+					isHabitat and HABITAT_FILL or ZONE_FILL)
+			end)
+			at = at + 1
+		end
+		return cost
 	end
 	queue[#queue + 1] = function()
 		if zones ~= z then return 0 end
@@ -1367,22 +1691,20 @@ function Z.DrawLit()
 		ui.zoneLineLayer:SetAlpha(1)
 		return
 	end
-	local fields, cells = {}, {}
-	local left, right, top, bottom = z.wide, 0, z.tall, 0
+	local fields = {}
+	local top, bottom = z.tall, 0
 	for thing, quest in pairs(z.fieldQuest) do
 		if set[quest] then
 			fields[#fields + 1] = z.fields[thing]
 			for cell, height in pairs(z.fields[thing]) do
 				if height >= ZONE_LEVEL then
-					cells[cell] = true
-					local x, y = cell % z.wide, math.floor(cell / z.wide)
-					left, right, top, bottom = math.min(left, x), math.max(right, x), math.min(top, y), math.max(bottom, y)
+					local y = math.floor(cell / z.wide)
+					top, bottom = math.min(top, y), math.max(bottom, y)
 				end
 			end
 		end
 	end
 	if not fields[1] then return end
-	Z.Strips(ui.litPool, z, top, bottom, function(cell) return cells[cell] end, ZONE_COLOR[1], ZONE_COLOR[2], ZONE_COLOR[3], Z.litExtra)
 	local function Height(x, y)
 		local best = 0
 		if x < 0 or y < 0 or x >= z.wide or y >= z.tall then return 0 end
@@ -1392,8 +1714,11 @@ function Z.DrawLit()
 		end
 		return best
 	end
-	local used = Z.Outline(z, Height, ui.litLayer, ui.litLines, 0, top - 2 * LINE_STEP, bottom + LINE_STEP, { ZONE_COLOR[1] + 0.25, ZONE_COLOR[2] + 0.25, 1 }, 1,
-		LINE_WIDTH_CHOSEN)
+	local size, segs = z.step or LINE_STEP, {}
+	local used = Z.Outline(z, Height, ui.litLayer, ui.litLines, 0, top - 2 * size, bottom + size, { ZONE_COLOR[1] + 0.25, ZONE_COLOR[2] + 0.25, 1 }, 1,
+		LINE_WIDTH_CHOSEN, size, segs)
+	local cross, low, high = Z.Cross(segs)
+	Z.Bands(ui.litPool, z, cross, low, high - 1, ZONE_COLOR[1], ZONE_COLOR[2], ZONE_COLOR[3], Z.litExtra)
 	Z.HideFrom(ui.litLines, used + 1)
 	ui.litLinesUsed = used
 	ui.zoneLineLayer:SetAlpha(LINE_ALPHA_OTHER / LINE_ALPHA)
@@ -1430,9 +1755,10 @@ function ns.AtlasZonesUpdate(elapsed)
 		local clock = _G.debugprofilestop
 		local started = clock and clock()
 		local units, stats = 0, Z.stats
-		while Z.queue[1] and units < ZONE_SHAPE.budget do
+		while Z.queue[1] and units < ZONE_SHAPE.budget and not Z.hold do
 			units = units + (table.remove(Z.queue, 1)() or 0)
 		end
+		Z.hold = nil
 		stats.frames = stats.frames + 1
 		stats.units = units
 		if units > stats.maxUnits then stats.maxUnits = units end
@@ -1471,6 +1797,7 @@ end
 -- Everything still to do at once (the end of an opening in a hurry, the tests).
 function ns.AtlasZonesFlush()
 	while Z.queue[1] do table.remove(Z.queue, 1)() end
+	Z.hold = nil
 	if Z.litDirty then Z.DrawLit() end
 end
 
@@ -3332,13 +3659,26 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	for at = 1, 4 do ns.AtlasMember(at) end
 end
 
-function ns.AtlasZoneWork() return { frames = Z.stats.frames, maxCells = Z.stats.maxUnits, maxMs = Z.stats.maxMs, computed = Z.stats.computed, reused = Z.stats.reused, queued = #Z.queue, drawn = Z.stats.drawn } end
+function ns.AtlasZoneWork() return { frames = Z.stats.frames, maxCells = Z.stats.maxUnits, maxMs = Z.stats.maxMs, computed = Z.stats.computed, reused = Z.stats.reused, queued = #Z.queue, drawn = Z.stats.drawn,
+	sampled = Z.stats.sampled, samples = Z.stats.samples, sampleMs = Z.stats.sampleMs } end
+
+-- The zones' grid as it stands (the tests, the dump): { wide, tall, union = cell -> height }.
+function ns.AtlasZoneGrid() return zones and { wide = zones.wide, tall = zones.tall, union = zones.union, step = zones.step } or nil end
 
 function ns.AtlasDumpContent(out)
 	out.pins = #pins
 	out.zones = zones and true or false
 	-- (what the zones cost: frames of work, the most cells a frame did, the most milliseconds, quests worked out and kept)
 	out.zoneWork = ns.AtlasZoneWork()
+	-- (each quest's zone: where it comes from (jeu: the game's shape, donnees: our data, point: a disc round the game's one point),
+	-- how many cells, the milliseconds the game was asked for, the looks it took, whether the frame was made)
+	out.shapeFrame = Z.frame and true or false
+	out.shapes = {}
+	for id, info in pairs(zones and zones.quests or {}) do
+		local from = info.source
+		out.shapes[tostring(id)] = from and ("%s cells=%d ms=%.1f tries=%d%s"):format(from.from, from.cells or 0, from.ms or 0, from.tries or 0,
+			from.why and (" why=" .. from.why) or "") or "none"
+	end
 	local map = ns.AtlasMap()
 	out.questsShown = map and #QuestsOn(map) or 0
 	-- (the route's line: why it is drawn or not)
