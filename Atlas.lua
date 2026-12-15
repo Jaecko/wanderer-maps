@@ -127,6 +127,7 @@ local function DrawTiles()
 	if not (layerWide and layerTall and tileWide and tileTall) then return false end
 	mapWide, mapTall = layerWide, layerTall
 	ui.world:SetSize(mapWide, mapTall)
+	ns.AtlasShapesSize()
 	local files = Safe(C_Map.GetMapArtLayerTextures, map, 1)
 	local columns, rows = math.ceil(layerWide / tileWide), math.ceil(layerTall / tileTall)
 	for row = 1, rows do
@@ -483,6 +484,7 @@ local function Tick(_, elapsed)
 	PressMove()
 	PadMove(elapsed)
 	ns.AtlasZonesUpdate(elapsed)
+	ns.AtlasShapesUpdate()
 	followedAt = followedAt + elapsed
 	if followedAt >= FOLLOW_EVERY then
 		followedAt = 0
@@ -581,6 +583,7 @@ function ns.AtlasShow(id, x, y)
 	-- (opened: the quest you follow chosen at once on its map)
 	if not wasShown and ns.AtlasOfferPinned then ns.AtlasOfferPinned() end
 	window:Show()
+	if not wasShown then ns.AtlasZonesOpened() end
 	local goal = id or (not wasShown and WhereYouAre()) or map or WhereYouAre()
 	local drawn = goal and (goal ~= map or not wasShown) and ns.AtlasSetMap(goal)
 	-- (no map at all yet, where you are has none: never a canvas without one)

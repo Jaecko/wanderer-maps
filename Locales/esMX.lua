@@ -208,6 +208,7 @@ ns.LOCALES.esES = {
 	ATLAS_OPTION = "La tecla del mapa abre el atlas",
 	ATLAS_OPTION_DESC = "El mapa grande en la ventana de Wanderer, con tus misiones, tu ruta y los lugares del mundo. El mapa del juego queda a un clic, y el botón de mapa de la barra de menú sigue abriéndolo. Tus atajos de teclado no cambian.",
 	ATLAS_DUMP_DONE = "Diagnóstico guardado. Escribe /reload, el archivo es WandererMaps.lua en SavedVariables.",
+	ATLAS_DUMP_CLOSED = "Abre primero el Atlas en el mapa de la misión y vuelve a escribir el comando: las formas se anotan allí.",
 	ATLAS_RESIZE = "Arrastre para cambiar el tamaño",
 	ATLAS_NOT_IN_FIGHT = "No durante un combate.",
 	ATLAS_QUESTS = "Objetivos de misión",

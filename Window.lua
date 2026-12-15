@@ -412,6 +412,9 @@ function ns.Init()
 		text = (text or ""):lower()
 		if text:find("^%s*atlas%s*dump") then
 			ns.AtlasDump()
+			-- (closed: the shapes are noted while it is open, the dump alone says little)
+			local atlas = ns.AtlasFrame()
+			if not (atlas and atlas:IsShown()) then W.Print(L.ATLAS_DUMP_CLOSED) end
 			return W.Print(L.ATLAS_DUMP_DONE)
 		end
 		if text:find("^%s*atlas") then return ns.AtlasToggle() end

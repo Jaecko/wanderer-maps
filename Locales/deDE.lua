@@ -208,6 +208,7 @@ ns.LOCALES.deDE = {
 	ATLAS_OPTION = "Die Kartentaste öffnet den Atlas",
 	ATLAS_OPTION_DESC = "Die große Karte im Fenster von Wanderer, mit deinen Quests, deiner Route und den Orten der Welt. Die Spielkarte ist nur einen Klick entfernt, und der Kartenknopf der Menüleiste öffnet sie weiterhin. Deine Tastenbelegung bleibt unverändert.",
 	ATLAS_DUMP_DONE = "Diagnose gespeichert. Gib /reload ein, die Datei heißt WandererMaps.lua in SavedVariables.",
+	ATLAS_DUMP_CLOSED = "Öffne zuerst den Atlas auf der Karte der Quest und gib den Befehl dann erneut ein: Dort werden die Formen erfasst.",
 	ATLAS_RESIZE = "Ziehen zum Ändern der Größe",
 	ATLAS_NOT_IN_FIGHT = "Nicht während eines Kampfes.",
 	ATLAS_QUESTS = "Questziele",

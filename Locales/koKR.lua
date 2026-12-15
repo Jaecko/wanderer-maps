@@ -208,6 +208,7 @@ ns.LOCALES.koKR = {
 	ATLAS_OPTION = "지도 키로 아틀라스를 엽니다",
 	ATLAS_OPTION_DESC = "Wanderer 창 안의 큰 지도입니다. 퀘스트, 경로, 세계의 장소를 볼 수 있습니다. 게임 지도는 한 번의 클릭으로 열리며, 메뉴 바의 지도 버튼으로도 계속 열립니다. 단축키 설정은 그대로 유지됩니다.",
 	ATLAS_DUMP_DONE = "진단 정보를 저장했습니다. /reload를 입력하세요. 파일은 SavedVariables의 WandererMaps.lua입니다.",
+	ATLAS_DUMP_CLOSED = "먼저 퀘스트가 있는 지도에서 아틀라스를 연 다음 명령을 다시 입력하세요. 모양은 그곳에서 기록됩니다.",
 	ATLAS_RESIZE = "끌어서 크기 조절",
 	ATLAS_NOT_IN_FIGHT = "전투 중에는 안 됩니다.",
 	ATLAS_QUESTS = "퀘스트 목표",

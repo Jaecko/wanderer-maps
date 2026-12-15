@@ -208,6 +208,7 @@ ns.LOCALES.itIT = {
 	ATLAS_OPTION = "Il tasto della mappa apre l'atlante",
 	ATLAS_OPTION_DESC = "La grande mappa nella finestra di Wanderer, con le tue missioni, il tuo percorso e i luoghi del mondo. La mappa del gioco resta a un clic, e il pulsante mappa della barra dei menu la apre ancora. Le tue scorciatoie non cambiano.",
 	ATLAS_DUMP_DONE = "Diagnostica salvata. Digita /reload, il file è WandererMaps.lua in SavedVariables.",
+	ATLAS_DUMP_CLOSED = "Apri prima l'Atlante sulla mappa della missione, poi digita di nuovo il comando: le forme vengono rilevate lì.",
 	ATLAS_RESIZE = "Trascina per ridimensionare",
 	ATLAS_NOT_IN_FIGHT = "Non durante un combattimento.",
 	ATLAS_QUESTS = "Obiettivi delle missioni",

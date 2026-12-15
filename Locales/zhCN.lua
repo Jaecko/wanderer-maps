@@ -208,6 +208,7 @@ ns.LOCALES.zhCN = {
 	ATLAS_OPTION = "地图键打开地图集",
 	ATLAS_OPTION_DESC = "Wanderer 窗口中的大地图，显示你的任务、路线和世界各地。游戏地图只需点击一下，菜单栏的地图按钮仍会打开它。你的按键设置保持不变。",
 	ATLAS_DUMP_DONE = "诊断已保存。请输入 /reload，文件为 SavedVariables 中的 WandererMaps.lua。",
+	ATLAS_DUMP_CLOSED = "请先在任务所在的地图上打开地图集，然后再次输入该命令：形状会在那里记录。",
 	ATLAS_RESIZE = "拖动以调整大小",
 	ATLAS_NOT_IN_FIGHT = "战斗中不行。",
 	ATLAS_QUESTS = "任务目标",

@@ -208,6 +208,7 @@ ns.LOCALES.frFR = {
 	ATLAS_OPTION = "La touche de la carte ouvre l'atlas",
 	ATLAS_OPTION_DESC = "La grande carte dans la fenêtre de Wanderer, avec vos quêtes, votre trajet et les lieux du monde. La carte du jeu reste à un clic, et le bouton carte de la barre de menu l'ouvre toujours. Vos raccourcis restent tels quels.",
 	ATLAS_DUMP_DONE = "Diagnostic enregistré. Tapez /reload, le fichier est WandererMaps.lua dans SavedVariables.",
+	ATLAS_DUMP_CLOSED = "Ouvrez d'abord l'Atlas sur la carte de la quête, puis retapez la commande : les formes y sont relevées.",
 	ATLAS_RESIZE = "Tirer pour redimensionner",
 	ATLAS_NOT_IN_FIGHT = "Pas pendant un combat.",
 	ATLAS_QUESTS = "Objectifs de quêtes",

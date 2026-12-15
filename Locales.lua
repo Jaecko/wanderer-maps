@@ -212,6 +212,7 @@ local LOCALES = {
 		ATLAS_OPTION = "The map key opens the atlas",
 		ATLAS_OPTION_DESC = "The big map in Wanderer's window, with your quests, your route and the world's places. The game's map stays one click away, and the map button of the menu bar still opens it. Your key bindings stay as they are.",
 		ATLAS_DUMP_DONE = "Diagnostic saved. Type /reload, the file is WandererMaps.lua in SavedVariables.",
+		ATLAS_DUMP_CLOSED = "Open the atlas on the map of the quest first, then type this again: the shapes are noted there.",
 		ATLAS_RESIZE = "Pull to resize",
 		ATLAS_NOT_IN_FIGHT = "Not during a fight.",
 		ATLAS_QUESTS = "Quest objectives",
