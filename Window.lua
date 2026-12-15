@@ -321,7 +321,7 @@ function ns.Init()
 		news = L.NEWS_LINES,
 		defaults = { enabled = true, followGame = true, gps = true, boats = true, gamePin = true, minimap = true, arrow = true, arrowQuiet = true,
 			world = true, unexplored = true, explored = true, zoneFacts = true, services = false, flightNotice = false,
-			hearth = false, travel = "balanced", atlas = true, flightLine = true, corpse = true, noteRadius = 250, atlasOthers = true, gather = true,
+			hearth = false, passages = true, travel = "balanced", atlas = true, flightLine = true, corpse = true, noteRadius = 250, atlasOthers = true, gather = true,
 			gatherFree = 22, gatherNear = 30, gatherMost = 15, gatherRespawn = 10, gatherEmpty = true },
 		ranges = { ["maps.noteRadius"] = { 25, 250, 25 }, ["maps.gatherFree"] = { 0, 60, 2 }, ["maps.gatherNear"] = { 0, 100, 5 },
 			["maps.gatherMost"] = { 5, 40, 5 }, ["maps.gatherRespawn"] = { 5, 60, 5 } },
@@ -367,6 +367,7 @@ function ns.Init()
 			local gpsOn = o.IsOn("maps", "gps")
 			o.Under(o.Checkbox("maps", "boats", L.BOATS, L.BOATS_DESC, ns.Replan), gps, gpsOn)
 			o.Under(o.Checkbox("maps", "hearth", L.HEARTH_OPTION, L.HEARTH_OPTION_DESC, ns.Replan), gps, gpsOn)
+			o.Under(o.Checkbox("maps", "passages", L.PASSAGES_OPTION, L.PASSAGES_OPTION_DESC, ns.Replan), gps, gpsOn)
 			o.Under(o.Dropdown("MAPS_TRAVEL", L.TRAVEL, L.TRAVEL_DESC, "balanced",
 				{ { "fast", L.TRAVEL_FAST }, { "balanced", L.TRAVEL_BALANCED }, { "cheap", L.TRAVEL_CHEAP } },
 				function() return ns.Settings() and ns.Settings().travel or "balanced" end,
@@ -408,6 +409,9 @@ function ns.Init()
 	_G.SLASH_WANDERERATLAS1 = "/watlas"
 	SlashCmdList.WANDERERATLAS = function() ns.AtlasToggle() end
 	SlashCmdList.WANDERERMAPS = function(text)
+		-- (coordinates keep the name as typed)
+		local command, rest = (text or ""):match("^%s*(%a+)%s*(.*)$")
+		if command and command:lower() == "way" then return ns.Way(rest) end
 		text = (text or ""):lower()
 		if text:find("^%s*atlas%s*dump") then
 			ns.AtlasDump()
@@ -422,6 +426,8 @@ function ns.Init()
 	end
 	ns.OnChanged(Draw)
 	ns.InitTransport()
+	if ns.InitWay then ns.InitWay() end
+	if ns.InitPassages then ns.InitPassages() end
 	if ns.InitRouter then ns.InitRouter() end
 	ns.InitPins()
 	ns.InitServices()

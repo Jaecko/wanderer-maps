@@ -19,6 +19,7 @@ local Safe, Clean = U and U.Safe, U and U.Clean
 local STEP = 0.1 -- seconds between two looks
 local ARRIVE = 12 -- yards: reached
 local FAR_REACH = 70 -- yards: landed from a flight, a crossing, the stone
+local PASS_REACH = 30 -- yards: a crossing between two zones, learned (the point is a mean of where you crossed)
 local WIDTH, HEIGHT, ARROW_SIZE = 200, 110, 40
 local NEAR_ALPHA = 0.9
 local ON_COURSE, OFF_COURSE = math.rad(20), math.rad(90) -- heading off by less: gold; by more: amber
@@ -156,6 +157,9 @@ end
 function ns.Followed()
 	local settings = ns.Settings()
 	if not (settings and settings.enabled) then return nil end
+	-- (a companion followed: before the route, which waits underneath and goes on when it is over)
+	local member = ns.FollowedMember and ns.FollowedMember()
+	if member then return member end
 	local step = ns.CurrentStep()
 	if step then
 		-- (a new way: the last end forgotten)
@@ -163,7 +167,7 @@ function ns.Followed()
 		local leg = ns.CurrentLeg()
 		if leg then
 			return { title = ns.LegWords(leg), map = leg.map, x = leg.x, y = leg.y, step = true, leg = leg, goal = step,
-				reach = (leg.kind == "walk" and (leg.target == "goal" and ARRIVE or ARRIVE * 2)) or FAR_REACH }
+				reach = (leg.kind == "walk" and (leg.target == "goal" and ARRIVE or leg.target == "pass" and PASS_REACH or ARRIVE * 2)) or FAR_REACH }
 		end
 		return { title = Words(step), map = step.map, x = step.x, y = step.y, step = true, goal = step, reach = ARRIVE }
 	end
@@ -181,7 +185,7 @@ function ns.Followed()
 end
 
 local function Reached(followed)
-	if GetTime() - reachedAt < 2 then return end
+	if GetTime() - reachedAt < 2 or Clean(Safe(UnitOnTaxi, "player")) then return end
 	reachedAt = GetTime()
 	-- A leg of the way reached (not the last): the next one, a quiet sound.
 	local route = ns.Route()
@@ -215,6 +219,7 @@ end
 
 -- The game's own pin followed (no route), reached: the way ends there the same, its pin taken away.
 local function ReachedPin(followed)
+	if Clean(Safe(UnitOnTaxi, "player")) then return end
 	Skin.Play("confirm")
 	ending = { title = followed.title, at = GetTime() }
 	ended = { map = followed.map, x = followed.x, y = followed.y }
@@ -234,7 +239,8 @@ function ns.Bearing(followed)
 	local angle, distance = ns.Vector(tx, ty, instance)
 	if not angle then return nil end
 	local facing = Clean(Safe(GetPlayerFacing)) or 0
-	local flying = followed.leg and followed.leg.kind == "fly" and Clean(Safe(UnitOnTaxi, "player")) and true or false
+	-- (on a taxi, whatever is followed: nothing is reached, nothing ticked, the landing is waited for)
+	local flying = Clean(Safe(UnitOnTaxi, "player")) and true or false
 	return angle - facing, distance, flying
 end
 
@@ -366,7 +372,9 @@ local function Look()
 	Quiet(onCourse and not near and not flying)
 	arrow:SetShown(shown)
 	-- (the corpse reached: nothing to tick, the arrow waits for the resurrection)
-	if distance < reach and not flying and not corpse then
+	-- (a companion followed is never reached; a crossing is reached once you stand in the zone it leads to)
+	local crossed = followed.leg and followed.leg.cross and ns.InZone and ns.InZone(followed.leg.cross)
+	if (distance < reach or crossed) and not flying and not corpse and not followed.member then
 		if followed.step then Reached(followed) else ReachedPin(followed) end
 	end
 end

@@ -22,6 +22,12 @@ local BOAT_WAIT = 180 -- a crossing, the wait at the dock counted
 local TRAM_WAIT = 90 -- the tram
 local HEARTH_CAST = 15
 local STRAIGHT_FIRST = 150 -- yards: closer than this, no flight nor boat is worth it
+-- A crossing learned between two zones (Passages.lua) is walked through when the way through it is at most DETOUR_MAX
+-- times the straight line, and PASS_SLACK yards more (the width of a border: two places beside it always pass). A road
+-- bends a third to a half more than the straight line; twice it and more, the only crossing known is another one than
+-- the way the straight line wants (a range between), and the straight line is kept as it was.
+local DETOUR_MAX, PASS_SLACK = 2, 150
+local MAX_PASS = 160 -- crossings in the graph: the ones nearest to you and to the goal when there are more
 
 -- What a copper weighs in seconds of travel, as you chose: nothing (the fastest), the time a character of your level
 -- takes to earn it (a balance), four times that (the cheapest).
@@ -64,6 +70,75 @@ local function Distance(a, b)
 	return math.sqrt(dx * dx + dy * dy)
 end
 
+-- The crossings learned between zones, as nodes (nodes.byPair: the ones of a pair of zones); every node gets its zone.
+local function PairKey(a, b)
+	if a > b then a, b = b, a end
+	return a .. ":" .. b
+end
+local function AddPasses(nodes)
+	local settings = ns.Settings()
+	if not (ns.PassageList and ns.ZoneOf and not (settings and settings.passages == false)) then return end
+	local list = ns.PassageList()
+	if not list[1] then return end
+	local zones = {}
+	for _, node in ipairs(nodes) do
+		if node.map then
+			if zones[node.map] == nil then zones[node.map] = ns.ZoneOf(node.map) or false end
+			node.zone = zones[node.map] or nil
+		end
+	end
+	if #list > MAX_PASS then
+		local start, goal = nodes[1], nodes[2]
+		local function Near(entry)
+			local best = math.huge
+			for _, node in ipairs({ start, goal }) do
+				if node.instance == entry.instance then best = math.min(best, math.sqrt((node.wx - entry.wx) ^ 2 + (node.wy - entry.wy) ^ 2)) end
+			end
+			return best
+		end
+		for _, entry in ipairs(list) do entry.near = Near(entry) end
+		table.sort(list, function(x, y) return x.near < y.near end)
+		for at = #list, MAX_PASS + 1, -1 do list[at] = nil end
+	end
+	local byPair = {}
+	for _, entry in ipairs(list) do
+		local map, x, y = ns.PassagePlace(entry)
+		if map then
+			local node = { kind = "pass", wx = entry.wx, wy = entry.wy, instance = entry.instance, name = "", map = map, x = x, y = y,
+				zones = { entry.a, entry.b }, island = Island(map) }
+			nodes[#nodes + 1] = node
+			local key = PairKey(entry.a, entry.b)
+			byPair[key] = byPair[key] or {}
+			table.insert(byPair[key], node)
+		end
+	end
+	if next(byPair) then nodes.byPair = byPair end
+end
+
+-- Whether a crossing node and another node touch on foot: a node standing in one of its two zones, or a crossing
+-- sharing a zone with it.
+local function Touches(a, b)
+	local pass, other = a, b
+	if a.kind ~= "pass" then pass, other = b, a end
+	if other.kind == "pass" then
+		return pass.zones[1] == other.zones[1] or pass.zones[1] == other.zones[2] or pass.zones[2] == other.zones[1] or pass.zones[2] == other.zones[2]
+	end
+	return other.zone ~= nil and (other.zone == pass.zones[1] or other.zone == pass.zones[2])
+end
+
+-- A walk from a place of one zone to a place of another one given up for the crossings known between them: one of
+-- them leads there without too long a detour.
+local function Detoured(nodes, a, b)
+	if not (nodes.byPair and a.zone and b.zone and a.zone ~= b.zone) then return false end
+	local passes = nodes.byPair[PairKey(a.zone, b.zone)]
+	if not passes then return false end
+	local limit = DETOUR_MAX * Distance(a, b) + PASS_SLACK
+	for _, pass in ipairs(passes) do
+		if pass.instance == a.instance and Distance(a, pass) + Distance(pass, b) <= limit then return true end
+	end
+	return false
+end
+
 -- The nodes of the graph: you, the goal, the flight nodes, the docks, your inn; each with its world place.
 local function Nodes(goal)
 	local px, py, here = ns.Here()
@@ -96,6 +171,7 @@ local function Nodes(goal)
 		nodes[#nodes + 1] = hearth
 	end
 	for _, node in ipairs(nodes) do node.island = Island(node.map) end
+	AddPasses(nodes)
 	return nodes
 end
 
@@ -107,7 +183,11 @@ local function Edges(nodes, from)
 	local weight, money = MoneyWeight(), Clean(Safe(GetMoney)) or 0
 	for index, b in ipairs(nodes) do
 		if index ~= from and b.kind ~= "start" and b.kind ~= "hearth" and a.instance == b.instance then
-			if Walkable(a, b) then list[#list + 1] = { to = index, cost = Distance(a, b) / speed, kind = "walk" } end
+			if a.kind == "pass" or b.kind == "pass" then
+				if Touches(a, b) and Walkable(a, b) then list[#list + 1] = { to = index, cost = Distance(a, b) / speed, kind = "walk" } end
+			elseif Walkable(a, b) and not Detoured(nodes, a, b) then
+				list[#list + 1] = { to = index, cost = Distance(a, b) / speed, kind = "walk" }
+			end
 			if a.kind == "taxi" and b.kind == "taxi" then
 				local learned = ns.HopSeconds and ns.HopSeconds(a.id, b.id)
 				local seconds = FLIGHT_WAIT + (learned or Distance(a, b) / FLIGHT_SPEED)
@@ -162,12 +242,31 @@ function ns.Plan(goal)
 	end
 	if best[2] == math.huge then return nil end
 	-- Back from the goal: the legs, one for each stretch.
+	-- (a crossing's name is the zone it leads into, from the zone you are in as the way goes)
+	if nodes.byPair then
+		local path, cursor = {}, 2
+		while via[cursor] do
+			table.insert(path, 1, cursor)
+			cursor = via[cursor].from
+		end
+		local zone = nodes[1].zone
+		for _, index in ipairs(path) do
+			local node = nodes[index]
+			if node.kind == "pass" then
+				node.heading = node.zones[1] == zone and node.zones[2] or node.zones[1]
+				zone = node.heading
+			elseif node.zone then
+				zone = node.zone
+			end
+		end
+	end
 	local legs, at = {}, 2
 	while via[at] do
 		local step = via[at]
 		local node = nodes[at]
 		local leg = { kind = step.kind, map = node.map, x = node.x, y = node.y, wx = node.wx, wy = node.wy, instance = node.instance,
-			name = node.name, target = node.kind, cost = best[at] - best[step.from], seconds = step.seconds, fare = step.fare }
+			name = node.kind == "pass" and (U.MapName(node.heading) or "?") or node.name, cross = node.heading, target = node.kind,
+			cost = best[at] - best[step.from], seconds = step.seconds, fare = step.fare }
 		-- (the stone still cooling down: when it is ready, as the plan was made)
 		if step.kind == "hearth" and (node.wait or 0) > 0 then leg.readyAt = GetTime() + node.wait end
 		table.insert(legs, 1, leg)
@@ -176,7 +275,8 @@ function ns.Plan(goal)
 	-- (two walks in a row, through a flight master or a dock passed on the way: one walk)
 	for index = #legs, 2, -1 do
 		local leg, before = legs[index], legs[index - 1]
-		if leg.kind == "walk" and before.kind == "walk" then
+		-- (never into a crossing: it is a place of its own on the way)
+		if leg.kind == "walk" and before.kind == "walk" and before.target ~= "pass" then
 			leg.seconds = (leg.seconds or leg.cost or 0) + (before.seconds or before.cost or 0)
 			leg.cost = (leg.cost or 0) + (before.cost or 0)
 			table.remove(legs, index - 1)
@@ -286,6 +386,7 @@ function ns.LegWords(leg)
 	end
 	if leg.target == "taxi" then return L.LEG_WALK_FM:format(leg.name) end
 	if leg.target == "dock" then return L.LEG_DOCK:format(leg.name) end
+	if leg.target == "pass" then return L.LEG_PASS:format(leg.name) end
 	return L.LEG_WALK:format(leg.name)
 end
 

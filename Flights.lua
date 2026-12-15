@@ -103,6 +103,7 @@ local function ZoneOf(map)
 	end
 	return map
 end
+ns.ZoneOf = ZoneOf -- (the passages and the route's graph)
 
 -- A flight master's place on the map of its zone: map, x, y (nil: the game does not place it).
 local function Place(node)

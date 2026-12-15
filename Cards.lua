@@ -173,11 +173,14 @@ function ns.ArrowCard()
 		local none = spec.route and not step or (spec.word == "NEXT" and not ns.NextOpenStep())
 		tiles[index] = { sign = spec.sign, label = L[spec.word], tip = L[spec.tip], disabled = none, run = spec.run }
 	end
-	local rows
+	local rows = {}
 	if step and step.quest and ns.CanOpenQuest() then
 		local quest = step.quest
-		rows = { { text = L.OPEN_QUEST, main = true, run = function() ns.OpenQuest(quest) end } }
+		rows[1] = { text = L.OPEN_QUEST, main = true, run = function() ns.OpenQuest(quest) end }
 	end
+	-- (a companion of your group followed instead of the route: "Follow X", "Stop following X")
+	for _, row in ipairs(ns.FollowRows and ns.FollowRows() or {}) do rows[#rows + 1] = row end
+	if not rows[1] then rows = nil end
 	arrowCard:Fill({ title = step and ns.StepWords(step) or L.NO_STEP,
 		now = step and #route.steps > 1 and L.STEP_OF:format(route.current, #route.steps) or nil, tiles = tiles, rows = rows })
 	arrowCard:Present(nil)

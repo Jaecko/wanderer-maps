@@ -111,6 +111,8 @@ local LAYERS = {
 	{ "others", "ATLAS_OTHERS", "Interface\\Icons\\INV_Misc_Spyglass_02", true },
 	-- (the herbs and veins of your trades, Wanderer Professions' data: its button shows only with a gathering trade; the same switch as the option)
 	{ "gather", "ATLAS_GATHER", "Interface\\Icons\\Trade_Herbalism", true },
+	-- (the rares of the zone, Wanderer Bestiary's: its button shows only with it; off to begin with)
+	{ "rares", "ATLAS_RARES", "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", false },
 }
 
 local ui
@@ -485,6 +487,47 @@ local function AddGather(list, map)
 	for _, data in ipairs(ns.GatherAtlasPins(map)) do Add(list, data) end
 end
 
+-- The rares of the zone shown (Wanderer Bestiary): a mark at the middle of its points, and, when it ranges wide, a
+-- small dot on each. Nothing without Wanderer Bestiary; no alert, nothing on the minimap.
+-- (spread: a share of the map, wider than this is a roamer; dots: how many a rare may have)
+local Rares = { icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", spread = 0.04, dots = 12 }
+local function RaresApi()
+	local found = Bestiary()
+	return found and type(found.Rares) == "function" and (not found.IsOn or found.IsOn()) and found or nil
+end
+local function AddRares(list, map)
+	local api = Shown("rares") and not Far(map) and RaresApi()
+	if not api then return end
+	local ok, rares = pcall(api.Rares, map)
+	for _, rare in ipairs(ok and type(rares) == "table" and rares or {}) do
+		local points, sx, sy = {}, 0, 0
+		for _, point in ipairs(type(rare.points) == "table" and rare.points or {}) do
+			local x, y = tonumber(point[1]), tonumber(point[2])
+			if InBounds(x, y) then
+				points[#points + 1] = { x, y }
+				sx, sy = sx + x, sy + y
+			end
+		end
+		if points[1] and rare.name then
+			local x, y = sx / #points, sy / #points
+			local wide = false
+			for _, point in ipairs(points) do
+				if math.sqrt((point[1] - x) ^ 2 + (point[2] - y) ^ 2) > Rares.spread then wide = true end
+			end
+			local tip = { rare.name, rare.level and ns.TipLine(L.ATLAS_RARE_LEVEL:format(rare.level), "muted") or nil,
+				ns.TipLine(UsingPad() and L.ATLAS_RARE_TIP_PAD or L.ATLAS_RARE_TIP, "blue") }
+			local place = { map = map, x = x, y = y, title = rare.name }
+			Add(list, { kind = "rare", rare = rare.id, place = place, x = x, y = y, title = rare.name, file = Rares.icon, level = 45, tip = tip })
+			if wide then
+				for at = 1, math.min(#points, Rares.dots) do
+					Add(list, { kind = "rare", rare = rare.id, place = place, x = points[at][1], y = points[at][2], title = "", file = Rares.icon, size = 9,
+						alpha = 0.55, level = 44, tip = tip })
+				end
+			end
+		end
+	end
+end
+
 local function Collect(map)
 	local list = {}
 	zones = nil
@@ -503,6 +546,7 @@ local function Collect(map)
 	AddNotes(list, map)
 	AddOthers(list, map)
 	AddGather(list, map)
+	AddRares(list, map)
 	AddQuests(list, map)
 	AddRoute(list, map)
 	return list
@@ -603,6 +647,15 @@ local function PinClick(self, button)
 		if IsControlKeyDown() and data.place then return ns.AddStep(data.place.map, data.place.x, data.place.y, data.title) end
 		if data.click then return data.click(self, button) end
 		if button == "RightButton" then return ns.AtlasUp() end
+		return
+	end
+	-- (a rare: its sheet in Wanderer Bestiary, Ctrl+click a step of the route, Shift+click a map link)
+	if data.kind == "rare" then
+		if button == "RightButton" then return ns.AtlasUp() end
+		if IsShiftKeyDown() then return ns.ChatLink(data.place.map, data.place.x, data.place.y, data.title) end
+		if IsControlKeyDown() then return ns.AddStep(data.place.map, data.place.x, data.place.y, data.place.title) end
+		local bestiary = Bestiary()
+		if bestiary and data.rare then bestiary.Show(data.rare, ns.AtlasFrame()) end
 		return
 	end
 	-- (a right click goes back to the map around, as on the game's map; your own steps and notes keep their card)
@@ -2512,13 +2565,14 @@ function ns.AtlasMember(at)
 	member.edge = Disc(member, MEMBER_SIZE, 1)
 	member.edge:SetVertexColor(0.05, 0.04, 0.03, 0.9)
 	member.fill = Disc(member, MEMBER_FILL, 2)
-	-- (its name under the mouse; the map still takes the clicks and the drags)
+	-- (his name under the mouse, a click on him: the card that follows him; a controller reaches it from the arrow's card)
 	member:EnableMouse(true)
-	if member.SetMouseClickEnabled then member:SetMouseClickEnabled(false) end
+	member.padIgnored = true
+	member:SetScript("OnMouseUp", function(self) if self.unit and ns.FollowCard then ns.FollowCard(self, self.unit) end end)
 	member:SetScript("OnEnter", function(self)
 		local name = self.unit and Clean(Safe(UnitName, self.unit))
 		if not name then return end
-		Skin.ShowTip(self, { { name, self.fill:GetVertexColor() } }, "ANCHOR_RIGHT")
+		Skin.ShowTip(self, { { name, self.fill:GetVertexColor() }, ns.TipLine(L.FOLLOW_TIP, "blue") }, "ANCHOR_RIGHT")
 	end)
 	member:SetScript("OnLeave", function(self) Skin.HideTip(self) end)
 	member:Hide()
@@ -2547,17 +2601,8 @@ function ns.AtlasFollow()
 	end
 	ui.youRing:SetShown(x ~= nil)
 	-- Your group: each one a disc in the colour of their class (a raid: everyone in it).
-	local units = {}
-	if Clean(Safe(IsInRaid)) then
-		for at = 1, math.min(40, Clean(Safe(GetNumGroupMembers)) or 0) do
-			local unit = "raid" .. at
-			if not Clean(Safe(UnitIsUnit, unit, "player")) then units[#units + 1] = unit end
-		end
-	else
-		for at = 1, math.min(4, Clean(Safe(GetNumSubgroupMembers)) or 0) do units[#units + 1] = "party" .. at end
-	end
 	local shown = 0
-	for _, unit in ipairs(units) do
+	for _, unit in ipairs(ns.GroupUnits()) do
 		local px, py = Position(unit, map)
 		if px then
 			shown = shown + 1
@@ -3403,18 +3448,28 @@ end
 
 -- The search --------------------------------------------------------------------------------------------------------
 
-local function Index()
-	if index then return index end
-	index = {}
+-- The two continents and their zones: { name, map } (the search's places; /way's zone names).
+function ns.WorldZones()
+	if ns.worldZones then return ns.worldZones end
+	local worldZones = {}
 	local types = Enum and Enum.UIMapType
 	for _, continent in ipairs({ 1414, 1415 }) do
 		local info = Safe(C_Map.GetMapInfo, continent)
-		if type(info) == "table" and Clean(info.name) then index[#index + 1] = { name = Clean(info.name), map = continent } end
+		if type(info) == "table" and Clean(info.name) then worldZones[#worldZones + 1] = { name = Clean(info.name), map = continent } end
 		local children = types and Safe(C_Map.GetMapChildrenInfo, continent, types.Zone, true)
 		for _, child in ipairs(type(children) == "table" and children or {}) do
-			if Clean(child.name) then index[#index + 1] = { name = Clean(child.name), map = Clean(child.mapID) } end
+			if Clean(child.name) then worldZones[#worldZones + 1] = { name = Clean(child.name), map = Clean(child.mapID) } end
 		end
 	end
+	-- (kept once the game has answered: an empty answer is asked again)
+	if worldZones[1] then ns.worldZones = worldZones end
+	return worldZones
+end
+
+local function Index()
+	if index then return index end
+	index = {}
+	for _, zone in ipairs(ns.WorldZones()) do index[#index + 1] = zone end
 	for _, master in ipairs(ns.Services("flight")) do index[#index + 1] = { name = master.title, map = master.map, x = master.x, y = master.y } end
 	local quests = _G.WandererQuests
 	if type(quests) == "table" and quests.Entrances then
@@ -3430,6 +3485,10 @@ local function Results()
 	if query == "" then resultsPage = 0 return out, more end
 	local folded = U.Fold(query)
 	local all, late = {}, {}
+	-- (two numbers typed, "45 62": that point of the map shown comes first)
+	local px, py
+	if ns.ParseCoords then px, py = ns.ParseCoords(query) end
+	if px and ns.AtlasMap() then all[1] = { name = ("%.1f, %.1f"):format(px * 100, py * 100), map = ns.AtlasMap(), x = px, y = py, point = true } end
 	for _, note in ipairs(ns.Notes()) do
 		if U.Matches(note.title or "", folded, true) then
 			local found = { name = note.title, map = note.map, x = note.x, y = note.y }
@@ -3480,7 +3539,12 @@ local function DrawResults()
 		local place = list[at]
 		local row = ui.results[at]
 		if place and not row then
-			row = Skin.SmallButton(ui.side, "", function(self) ns.AtlasShow(self.place.map, self.place.x, self.place.y) end, nil, 22)
+			row = Skin.SmallButton(ui.side, "", function(self)
+				local found = self.place
+				ns.AtlasShow(found.map, found.x, found.y)
+				-- (a point typed: followed, or one more step with Ctrl, a link with Shift, as every place)
+				if found.point then ns.PlaceClick({ map = found.map, x = found.x, y = found.y }, nil, true) end
+			end, nil, 22)
 			row:SetPoint("TOPLEFT", ui.search, "BOTTOMLEFT", 0, -2 - (at - 1) * 23)
 			ui.results[at] = row
 		end
@@ -3512,6 +3576,15 @@ local function DrawLayers()
 		if button.key == "gather" then
 			-- (no gathering trade, or no Wanderer Professions: no button, no room kept for it)
 			local here = ns.GatherAvailable()
+			if (button.unavailable or false) == here then
+				button.unavailable = not here
+				button:SetShown(here)
+				moved = true
+			end
+		end
+		if button.key == "rares" then
+			-- (no Wanderer Bestiary with its rares: no button, no room kept for it)
+			local here = RaresApi() ~= nil
 			if (button.unavailable or false) == here then
 				button.unavailable = not here
 				button:SetShown(here)

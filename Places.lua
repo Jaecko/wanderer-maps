@@ -211,6 +211,20 @@ function ns.Here()
 	return wy, wx, instance
 end
 
+-- The others of your group, as the game names their units (a raid: everyone in it).
+function ns.GroupUnits()
+	local units = {}
+	if U.Clean(U.Safe(IsInRaid)) then
+		for at = 1, math.min(40, U.Clean(U.Safe(GetNumGroupMembers)) or 0) do
+			local unit = "raid" .. at
+			if not U.Clean(U.Safe(UnitIsUnit, unit, "player")) then units[#units + 1] = unit end
+		end
+	else
+		for at = 1, math.min(4, U.Clean(U.Safe(GetNumSubgroupMembers)) or 0) do units[#units + 1] = "party" .. at end
+	end
+	return units
+end
+
 -- From you to a world point: the angle to turn (counter-clockwise, as the game's facing) and the distance in
 -- yards; nil on another continent or unknown.
 function ns.Vector(tx, ty, instance)
@@ -432,7 +446,10 @@ end
 
 -- The way planned again from where you stand (lost, or the world changed).
 function ns.Replan()
-	ns.PlanLegs()
+	-- (in the air a flight followed is not planned again from where the taxi is: the landing is waited for)
+	local route = ns.Route()
+	local leg = route.legs and route.legs[route.leg or 1]
+	if not (leg and leg.kind == "fly" and U.Clean(U.Safe(UnitOnTaxi, "player"))) then ns.PlanLegs() end
 	ns.Changed()
 end
 
