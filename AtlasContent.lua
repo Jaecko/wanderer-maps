@@ -215,7 +215,23 @@ function ns.AtlasProgress(id)
 	return table.concat(flags)
 end
 
--- Your quests on a map: { id, title, x, y, done }.
+-- Quests put in your journal's order, the same whatever is chosen or followed (the game gives a map's quests in an
+-- order of its own, another one each time you choose a quest). idOf: the field holding the quest's id.
+local function InLogOrder(list, idOf)
+	local log, place = C_QuestLog, {}
+	for _, item in ipairs(list) do
+		local id = item[idOf]
+		place[id] = log and log.GetLogIndexForQuestID and Clean(Safe(log.GetLogIndexForQuestID, id)) or math.huge
+	end
+	table.sort(list, function(a, b)
+		local x, y = a[idOf], b[idOf]
+		if place[x] ~= place[y] then return place[x] < place[y] end
+		return x < y
+	end)
+	return list
+end
+
+-- Your quests on a map: { id, title, x, y, done }, in your journal's order.
 local function QuestsOn(map)
 	local api = C_QuestLog and C_QuestLog.GetQuestsOnMap
 	local list = api and Safe(api, map)
@@ -225,7 +241,7 @@ local function QuestsOn(map)
 		local title = id and QuestTitle(id)
 		if title and InBounds(x, y) then out[#out + 1] = { id = id, title = title, x = x, y = y, done = QuestDone(id) } end
 	end
-	return out
+	return InLogOrder(out, "id")
 end
 
 -- What goes on this map --------------------------------------------------------------------------------------
@@ -2839,6 +2855,8 @@ local function MapEntries()
 			out[#out + 1] = entry
 		end
 	end
+	-- (those only our data places here among the others: a line never moves under the mouse)
+	InLogOrder(out, "id")
 	local bestiary = Bestiary()
 	local open = bestiary and bestiary.Shown(ns.AtlasFrame())
 	local first = true
