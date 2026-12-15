@@ -121,6 +121,7 @@ function ns.FactsHover(parent, words)
 	local hover = CreateFrame("Frame", nil, parent)
 	hover:SetAllPoints(words)
 	hover:EnableMouse(true)
+	hover.padTip = true -- (a controller stops on it to read it)
 	Wanderer.Skin.Tooltip(hover, function(self) return ns.ZoneGatherTip(self.map) end, "ANCHOR_BOTTOM")
 	hover:Hide()
 	return hover
