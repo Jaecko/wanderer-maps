@@ -312,7 +312,7 @@ end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (API 21: the kit's cards, Skin.Resizable for the atlas, the screen-fitted scale, Util.AfterFight)
-	if (W.API or 1) < 21 then return W.Print(L.NEEDS_WANDERER) end
+	if (W.API or 1) < 27 then return W.Print(L.NEEDS_WANDERER) end
 	W.RegisterExtension({
 		key = "maps",
 		addon = ADDON,
