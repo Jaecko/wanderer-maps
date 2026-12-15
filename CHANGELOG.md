@@ -1,12 +1,10 @@
-# Wanderer Maps 1.3.77
+# Wanderer Maps 1.3.83
 
-### Changed
-- Follows Wanderer's new colour vision setting (Wanderer 1.4.162).
-- Tooltips go through Wanderer: the game's details of items and spells, Wanderer's words after them (needs Wanderer 1.4.163).
 ### Fixed
-- Needs Wanderer 1.4.171: an older Wanderer is told instead of lists and pins that do not refresh under the mouse.
-- Flight map: the flight duration added to the game's tooltip goes through Wanderer, as every other tooltip.
-- Atlas: the quest search keeps the keyboard while you type (it lost it after the first letter).
-- After a wheel turn or a redraw under a still mouse, the line under it shows its own tip and highlight, no longer the previous one's (needs Wanderer 1.4.165).
-- Atlas: a pin under a still mouse when the map redraws (quest log, zone, panel) shows its own place, no longer the tip of the pin drawn there before.
-- Your class trainer is recognised by what it teaches: most were never noted on the map, the game giving trainers a warrior's or a mage's class.
+- Atlas: the list of this map's quests keeps your journal's order: choosing a quest no longer shuffles it.
+- Atlas: every quest of yours keeps its mark where the game puts it, and a quest the game gives no zone for shows its mark alone, never a zone of ours elsewhere. Creatures you never met no longer show as "???" in the list.
+- Atlas: changing map clears the zones of the one before at once; on a continent, your quests' zones lie in their own region.
+- Atlas: the zones already known show as soon as the map opens, and are asked for ahead of time, out of fights.
+- Atlas: titles no longer pile up on each other (the others come under the mouse), the green squares of the gathering layer are gone, Share and Abandon no longer overlap, and the search hint fits its box.
+- Atlas: your quest zones take the very shape the game gives them, islands included, drawn by Wanderer: they follow the map while you zoom and scroll. A shape found is kept, and shows at once next time. A quest Wanderer Maps knew nothing about no longer gets a small round zone in the wrong place.
+- The blue of a zone follows its outline exactly: no more square steps, nothing spilling over.
