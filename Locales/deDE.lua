@@ -361,4 +361,5 @@ ns.LOCALES.deDE = {
 	LEG_PASS = "Zum Übergang nach %s",
 	PASSAGES_OPTION = "Beim Laufen gelernte Übergänge",
 	PASSAGES_OPTION_DESC = "Wenn du zu Fuß oder beritten von einer Zone in eine andere gehst, merkt sich das Konto den Übergang, und die geführte Route nimmt einen bekannten Übergang statt der Luftlinie (nie auf einem Flug, im Boot, per Teleport, tot oder in einer Instanz).",
+	ATLAS_SAY = "Im Chat sagen",
 }

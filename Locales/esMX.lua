@@ -361,4 +361,5 @@ ns.LOCALES.esES = {
 	LEG_PASS = "Hacia el paso a %s",
 	PASSAGES_OPTION = "Pasos aprendidos al caminar",
 	PASSAGES_OPTION_DESC = "Cuando pasas a pie o montado de una zona a otra, el paso se recuerda para la cuenta, y la ruta guiada usa un paso conocido en vez de ir en línea recta (nunca en vuelo, en barco, por teletransporte, muerto o en una instancia).",
+	ATLAS_SAY = "Decirlo en el chat",
 }

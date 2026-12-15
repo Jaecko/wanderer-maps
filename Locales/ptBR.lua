@@ -361,4 +361,5 @@ ns.LOCALES.ptBR = {
 	LEG_PASS = "Até a passagem para %s",
 	PASSAGES_OPTION = "Passagens aprendidas ao andar",
 	PASSAGES_OPTION_DESC = "Quando você passa a pé ou montado de uma zona para outra, a passagem é lembrada para a conta, e a rota guiada usa uma passagem conhecida em vez de ir em linha reta (nunca em voo, de barco, por teletransporte, morto ou em instância).",
+	ATLAS_SAY = "Dizer no bate-papo",
 }

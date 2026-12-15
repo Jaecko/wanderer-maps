@@ -2676,6 +2676,10 @@ function ns.AtlasPlaceCard(data, pin)
 		{ text = L.ATLAS_ADD_STEP, glyph = "plus", onClick = function() if place then ns.AddStep(place.map, place.x, place.y, title) end end },
 		{ text = L.ATLAS_NOTE, glyph = "star", onClick = function() if place then ns.NoteCard(place.map, place.x, place.y, data.note) end end },
 	}
+	-- (a controller: what Shift + click says with a mouse)
+	if place and U.UsingPad and U.UsingPad() and W.PadSay then
+		rows[#rows + 1] = { text = L.ATLAS_SAY, glyph = "pencil", onClick = function() ns.ChatLink(place.map, place.x, place.y, title) end }
+	end
 	-- (your own step or note: a way to take it away; added at the end, a list with a hole in it would stop there)
 	if data.kind == "step" then rows[#rows + 1] = { text = L.ATLAS_REMOVE_STEP, glyph = "close", onClick = function() ns.AtlasRemove(data) end } end
 	if data.kind == "note" then rows[#rows + 1] = { text = L.ATLAS_REMOVE_NOTE, glyph = "close", onClick = function() ns.AtlasRemove(data) end } end

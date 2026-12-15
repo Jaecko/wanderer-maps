@@ -365,6 +365,7 @@ local LOCALES = {
 		LEG_PASS = "To the crossing into %s",
 		PASSAGES_OPTION = "Crossings learned while walking",
 		PASSAGES_OPTION_DESC = "When you walk or ride from one zone into another, the crossing is remembered for your account, and the guided route goes through a known crossing instead of straight across (never on a taxi, a boat, by teleport, dead or in an instance).",
+		ATLAS_SAY = "Say it in the chat",
 	},
 }
 ns.LOCALES = LOCALES

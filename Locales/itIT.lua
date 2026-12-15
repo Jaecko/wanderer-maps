@@ -361,4 +361,5 @@ ns.LOCALES.itIT = {
 	LEG_PASS = "Verso il passaggio per %s",
 	PASSAGES_OPTION = "Passaggi imparati camminando",
 	PASSAGES_OPTION_DESC = "Quando passi a piedi o in sella da una zona all'altra, il passaggio viene ricordato per l'account, e il percorso guidato usa un passaggio noto invece della linea retta (mai in volo, in barca, con un teletrasporto, da morto o in un'istanza).",
+	ATLAS_SAY = "Dillo in chat",
 }

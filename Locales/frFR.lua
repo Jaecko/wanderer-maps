@@ -361,4 +361,5 @@ ns.LOCALES.frFR = {
 	LEG_PASS = "Vers le passage de %s",
 	PASSAGES_OPTION = "Passages appris en marchant",
 	PASSAGES_OPTION_DESC = "Quand vous passez à pied ou en monture d'une zone à une autre, le passage est retenu pour le compte, et le trajet guidé passe par un passage connu plutôt qu'en ligne droite (jamais en vol, en bateau, par téléportation, mort ou en instance).",
+	ATLAS_SAY = "Le dire dans le chat",
 }

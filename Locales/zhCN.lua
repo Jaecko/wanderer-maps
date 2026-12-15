@@ -361,4 +361,5 @@ ns.LOCALES.zhCN = {
 	LEG_PASS = "前往通往 %s 的通道",
 	PASSAGES_OPTION = "步行学到的通道",
 	PASSAGES_OPTION_DESC = "当你步行或骑乘从一个区域进入另一个区域时，该通道会记在账号里，引导路线会经由已知通道而不是直线穿过（飞行、乘船、传送、死亡或在副本中不会记录）。",
+	ATLAS_SAY = "在聊天中说",
 }
