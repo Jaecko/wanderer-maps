@@ -1,8 +1,12 @@
-# Wanderer Maps 1.3.69
+# Wanderer Maps 1.3.77
 
-### New
-- Gathering tour: a key of its own (Options, Key Bindings, Wanderer Maps) starts or ends it on the map you are on, without opening the atlas. The arrow leads you from one herb or vein to the next and moves on once you have gathered.
-- Herbs and ore beside the zone's name (map bar and atlas), next to fishing: the skills the zone asks, in the color of what yours allows; hover to see each plant and vein. Needs Wanderer Professions 1.0.19.
-
+### Changed
+- Follows Wanderer's new colour vision setting (Wanderer 1.4.162).
+- Tooltips go through Wanderer: the game's details of items and spells, Wanderer's words after them (needs Wanderer 1.4.163).
 ### Fixed
-- Atlas, on a continent: quest zones no longer spill over neighbouring regions. Each one stays inside its zone, with a smaller quest mark; where the zone is too small, the mark alone remains.
+- Needs Wanderer 1.4.171: an older Wanderer is told instead of lists and pins that do not refresh under the mouse.
+- Flight map: the flight duration added to the game's tooltip goes through Wanderer, as every other tooltip.
+- Atlas: the quest search keeps the keyboard while you type (it lost it after the first letter).
+- After a wheel turn or a redraw under a still mouse, the line under it shows its own tip and highlight, no longer the previous one's (needs Wanderer 1.4.165).
+- Atlas: a pin under a still mouse when the map redraws (quest log, zone, panel) shows its own place, no longer the tip of the pin drawn there before.
+- Your class trainer is recognised by what it teaches: most were never noted on the map, the game giving trainers a warrior's or a mage's class.
