@@ -604,51 +604,9 @@ end
 
 -- The atlas -------------------------------------------------------------------------------------------------------------
 
-local TINT = { 0.4, 0.85, 0.5 } -- (a green of its own: the quests are blue, a creature's habitat red)
--- (a yellow for the red-green kind of colour vision, where that green and the habitat's red would blur)
-local TINT_SETS = { redgreen = { 0.96, 0.85, 0.35 } }
-local GRID = 36
-local drawn -- what the tint shows now: nothing is redone when nothing changed
-
+-- (the rich zones were once tinted in blocks of a grid: hard-edged squares, gone; the places themselves, and the tour, show where to go)
 local function DrawCells(ui)
-	local view = ns.GatherView()
-	local wide, tall = ns.AtlasMapSize()
-	ui.gatherPool = ui.gatherPool or CreateTexturePool(ui.world, "ARTWORK", 0)
-	local signature = "none"
-	if view and view.points[1] and wide then
-		-- (the weights too: a place that goes from possible to confirmed changes the tint without changing the count)
-		local weight = 0
-		for _, point in ipairs(view.points) do weight = weight + (tonumber(point[3]) or 0) end
-		signature = ("%s:%d:%d:%d:%d"):format(tostring(view.map), #view.points, math.floor(wide), math.floor(tall), math.floor(weight * 100 + 0.5))
-	end
-	if signature == drawn then return end
-	drawn = signature
-	ui.gatherPool:ReleaseAll()
-	if signature == "none" then return end
-	local rows = math.max(1, math.floor(GRID * tall / wide + 0.5))
-	local counts, most = {}, 0
-	for _, point in ipairs(view.points) do
-		local key = math.min(rows - 1, math.floor(point[2] * rows)) * GRID + math.min(GRID - 1, math.floor(point[1] * GRID))
-		counts[key] = (counts[key] or 0) + point[3]
-		if counts[key] > most then most = counts[key] end
-	end
-	local cellWide, cellTall = wide / GRID, tall / rows
-	for key, weight in pairs(counts) do
-		-- (a lone place is no zone: two together, or a confirmed one)
-		if weight >= 2 then
-			local cell = ui.gatherPool:Acquire()
-			local tint = W.Skin and rawget(W.Skin, "ModeSet") and W.Skin.ModeSet(TINT_SETS) or TINT
-			cell:SetColorTexture(tint[1], tint[2], tint[3], 0.07 + 0.2 * math.min(1, weight / math.max(most, 1)))
-			if cell.SetSnapToPixelGrid then
-				cell:SetSnapToPixelGrid(false)
-				cell:SetTexelSnappingBias(0)
-			end
-			cell:ClearAllPoints()
-			cell:SetSize(cellWide, cellTall)
-			cell:SetPoint("TOPLEFT", ui.world, "TOPLEFT", (key % GRID) * cellWide, -math.floor(key / GRID) * cellTall)
-			cell:Show()
-		end
-	end
+	if ui.gatherPool then ui.gatherPool:ReleaseAll() end
 end
 
 -- The tour's button, on the map's corner: shown on a map with places to visit (the tour's end while one goes on).

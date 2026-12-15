@@ -715,6 +715,8 @@ function ns.InitAtlas()
 			end,
 			window = function() return window end })
 	end
+	-- (the game asked ahead of time, softly, while the atlas is closed)
+	ns.AtlasAdvanceStart()
 	local events = CreateFrame("Frame")
 	for _, event in ipairs({ "UPDATE_BINDINGS", "PLAYER_ENTERING_WORLD" }) do events:RegisterEvent(event) end
 	events:SetScript("OnEvent", function() ns.AtlasPlaceKey() end)
