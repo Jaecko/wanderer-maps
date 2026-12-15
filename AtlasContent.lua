@@ -47,7 +47,7 @@ local ZONE_REACH, ZONE_LEVEL = 10, 0.31 -- a creature's habitat: how far a pack 
 -- alone is left; share: of that side; least: the radius still read around the mark), never past the zone.
 local ZONE_SHAPE = { margin = 3, alone = 4.5, link = 7, slope = 0.2, span = 22, clusters = 4, budget = 6000,
 	region = 14, share = 0.12, least = 3,
-	frame = 1024, coarse = 4, near = 7, tries = 8, wait = 8, cost = 8, chunk = 100, kept = 60, bands = 3, merge = 2500, frameMost = 450 }
+	frame = 1024, coarse = 4, near = 7, cost = 8, chunk = 100, kept = 60, bands = 3, merge = 2500, frameMost = 400, stored = 120 }
 -- The game's own shape of a quest is the source of its zone (a QuestPOIFrame of ours, of a fixed size, unseen, asked cell by cell where
 -- the area lies; ours is only how it is drawn): the frame's size, one cell in `coarse` first and then every cell round the edges, every
 -- cell within `near` of the quest's point (a small area), how many looks before "the game has none" (a frame may be ready a frame
@@ -949,7 +949,7 @@ end
 -- worked out again), the whole surface by the map's, and the work of a first opening is spread over the frames
 -- (a few things a frame, the quest chosen first) with a quick fade when it is drawn.
 local Z = { entries = {}, entryCount = 0, unions = {}, unionCount = 0, queue = {}, rowSet = nil, mapSet = nil, litKey = "",
-	rows = 20, fadeTime = 0.2, ground = {}, shapes = {}, shapeCount = 0, tick = 0, framed = 0,
+	rows = 20, fadeTime = 0.2, ground = {}, shapes = {}, shapeCount = 0, tick = 0, framed = 0, clock = 0,
 	stats = { frames = 0, maxUnits = 0, maxMs = 0, computed = 0, reused = 0, drawn = 0, sampled = 0, samples = 0, sampleMs = 0 } }
 
 -- The area around one thing asked: its places (grid coordinates) linked while they are close and the group stays small,
@@ -1135,10 +1135,9 @@ function Z.Merge(z, quest, entry, state)
 end
 
 -- The game's shape of a quest -------------------------------------------------------------------------------------
--- One frame of ours, kept: a fixed size whatever the zoom, unseen, no mouse. A quest at a time is drawn on it, then the
--- grid's cells are asked (the game's answer for a point is the quest's id when the point is in its area).
--- A QuestPOIFrame dressed as the game's own quest areas (the textures, the fill and edge opacities from 0 to 255, the edge's
--- scale), or false when this client has none.
+-- The game is only asked, never shown: one QuestPOIFrame of ours, dressed as the game's own (its textures) and drawn by it, unseen
+-- only by its opacity (a hundredth); a quest at a time is drawn on it, then the grid's cells are asked (the game's answer for a
+-- point is the quest's id when the point is in its area). The zone is drawn by us from what the game said.
 function Z.MakeBlob(parent, fill, edge, scalar)
 	local ok, made = pcall(CreateFrame, "QuestPOIFrame", nil, parent)
 	if not (ok and made and made.DrawBlob) then return false end
@@ -1151,8 +1150,7 @@ function Z.MakeBlob(parent, fill, edge, scalar)
 	return made
 end
 
--- The frame we ask: really drawn by the game (its textures, shown), unseen only by its opacity (a hundredth), on the atlas'
--- window (never hidden while the atlas is open), and of a fixed size whatever the zoom.
+-- (on the atlas' window, of a fixed size whatever the zoom)
 function Z.ShapeFrame()
 	local parent = ns.AtlasFrame and ns.AtlasFrame() or UIParent
 	if Z.frame == nil then
@@ -1199,38 +1197,91 @@ function Z.Probe(map, quest, x, y)
 	return table.concat(out, ",")
 end
 
+-- The shapes found are kept from a session to the next (account-wide, by map, quest and progress): the cells of a shape as runs
+-- (start, length, start, length...) along the grid's rows; a bounded number; all forgotten when the client's version changes.
+function Z.Build()
+	local info = _G.GetBuildInfo
+	return info and table.concat({ tostring((select(1, info()))), tostring((select(2, info()))) }, ".") or "0"
+end
+
+function Z.Kept(create)
+	if type(WandererMapsAccountDB) ~= "table" then
+		if not create then return nil end
+		WandererMapsAccountDB = {}
+	end
+	local store = WandererMapsAccountDB.shapes
+	if type(store) ~= "table" or store.build ~= Z.Build() or type(store.list) ~= "table" or type(store.order) ~= "table" then
+		if not create then return nil end
+		store = { build = Z.Build(), list = {}, order = {} }
+		WandererMapsAccountDB.shapes = store
+	end
+	return store
+end
+
+function Z.Store(key, inside)
+	local store = Z.Kept(true)
+	local keys = {}
+	for cell in pairs(inside) do keys[#keys + 1] = cell end
+	table.sort(keys)
+	local runs, from, length = {}, nil, 0
+	for _, cell in ipairs(keys) do
+		if from and cell == from + length then
+			length = length + 1
+		else
+			if from then runs[#runs + 1], runs[#runs + 2] = from, length end
+			from, length = cell, 1
+		end
+	end
+	if from then runs[#runs + 1], runs[#runs + 2] = from, length end
+	if store.list[key] then
+		for at, old in ipairs(store.order) do
+			if old == key then table.remove(store.order, at) break end
+		end
+	end
+	store.list[key] = runs
+	store.order[#store.order + 1] = key
+	while #store.order > ZONE_SHAPE.stored do store.list[table.remove(store.order, 1)] = nil end
+end
+
+-- The cells kept for a shape, or nil.
+function Z.Stored(key)
+	local store = Z.Kept(false)
+	local runs = store and store.list[key]
+	if type(runs) ~= "table" then return nil end
+	local inside, count = {}, 0
+	for at = 1, #runs - 1, 2 do
+		local from, length = tonumber(runs[at]), tonumber(runs[at + 1])
+		if not (from and length) then return nil end
+		for cell = from, from + length - 1 do inside[cell] = true end
+		count = count + length
+	end
+	return count > 0 and inside or nil, count
+end
+
 function Z.KeepShape(key, verdict)
 	-- (no shape found is not kept for good: it is asked again at the next opening)
 	if not verdict.field then verdict.none, Z.unsure = true, true end
-	-- (a game that answers nothing to the first quests of a session will answer nothing to the others: they are not asked, the
-	-- game's own drawing is shown; asked again in the next session)
-	if verdict.field then
-		Z.works = true
-	elseif not verdict.why then
-		Z.mutes = (Z.mutes or 0) + 1
-		if not Z.works and Z.mutes >= 2 then Z.mute = true end
-	end
 	if Z.shapeCount >= ZONE_SHAPE.kept then Z.shapes, Z.shapeCount = {}, 0 end
 	Z.shapes[key], Z.shapeCount = verdict, Z.shapeCount + 1
 	Z.stats.sampled = Z.stats.sampled + 1
 end
 
--- The work of one quest: { quest, map, wide, tall, key, ... } (nothing is asked until its first step).
-function Z.ShapeJob(quest, game, wide, tall)
+-- The work of one quest: { quest, map, wide, tall, key, ... } (nothing is asked until its first step). `waits`: for each look,
+-- the frames the game is given after the quest is drawn (the shape may be there only a frame later, or many).
+function Z.ShapeJob(quest, game, wide, tall, waits, round)
 	local frame = Z.ShapeFrame()
-	local job = { quest = quest, key = game.key, map = ns.AtlasMap(), wide = wide, tall = tall, frame = frame, phase = "draw", tries = 1,
-		x0 = 0, x1 = wide - 1, y0 = 0, y1 = tall - 1, px = game.x * wide, py = game.y * tall, spent = 0, samples = 0, ms = 0, draws = 0,
-		seen = {}, inside = {}, count = 0 }
+	local prior = game.prior
+	local job = { quest = quest, key = game.key, map = ns.AtlasMap(), wide = wide, tall = tall, frame = frame, phase = "draw", attempt = 1, waits = waits,
+		round = round or 0, x0 = 0, x1 = wide - 1, y0 = 0, y1 = tall - 1, px = game.x * wide, py = game.y * tall, spent = 0, samples = 0, ms = 0, draws = 0,
+		passes = prior and prior.passes or 0, asked = prior and prior.samples or 0, seen = {}, inside = {}, count = 0, gx = game.x, gy = game.y, raw = {} }
 	local region = game.region
 	if region then
 		job.x0, job.x1 = math.max(0, math.ceil(region[1] * wide)), math.min(wide - 1, math.floor(region[2] * wide) - 1)
 		job.y0, job.y1 = math.max(0, math.ceil(region[3] * tall)), math.min(tall - 1, math.floor(region[4] * tall) - 1)
 	end
-	job.nw, job.nh = math.ceil(wide / ZONE_SHAPE.coarse), math.ceil(tall / ZONE_SHAPE.coarse)
-	job.gx, job.gy, job.raw, job.waitUntil = game.x, game.y, {}, nil
-	if not frame or Z.mute or job.x1 < job.x0 or job.y1 < job.y0 then
-		Z.KeepShape(job.key, { cells = 0, tries = 0, samples = 0, ms = 0, why = not frame and "frame" or Z.mute and "mute" or "region",
-			raw = Z.mute and "not asked" or nil, frame = Z.FrameInfo() })
+	job.nw, job.nh = math.ceil(wide / ZONE_SHAPE.coarse) + 1, math.ceil(tall / ZONE_SHAPE.coarse) + 1
+	if not frame or job.x1 < job.x0 or job.y1 < job.y0 then
+		Z.KeepShape(job.key, { cells = 0, tries = 0, samples = 0, passes = 0, ms = 0, why = not frame and "frame" or "region", frame = Z.FrameInfo() })
 		job.finished = true
 	end
 	return job
@@ -1243,7 +1294,7 @@ function Z.ShapeCell(job, x, y)
 		local frame = job.frame
 		seen = Clean((Safe(frame.UpdateMouseOverTooltip, frame, (x + 0.5) / job.wide, (y + 0.5) / job.tall))) == job.quest
 		job.seen[key] = seen
-		job.samples, job.spent = job.samples + 1, job.spent + ZONE_SHAPE.cost
+		job.samples, job.asked, job.spent = job.samples + 1, job.asked + 1, job.spent + ZONE_SHAPE.cost
 		if seen then
 			job.inside[key] = true
 			job.count = job.count + 1
@@ -1254,11 +1305,14 @@ end
 
 function Z.ShapeAllowed(job, x, y) return x >= job.x0 and x <= job.x1 and y >= job.y0 and y <= job.y1 end
 
--- A coarse node (one cell in `coarse`): is it in the shape? (nodes off the grid or the region are out)
+-- Where a coarse node lies (the lattice is moved a little at each look, so that a thin area is not missed twice).
+function Z.NodeAt(job, i, j)
+	return i * ZONE_SHAPE.coarse + job.ox - ZONE_SHAPE.coarse, j * ZONE_SHAPE.coarse + job.oy - ZONE_SHAPE.coarse
+end
+
 function Z.ShapeNode(job, i, j)
-	local step = ZONE_SHAPE.coarse
-	local x, y = i * step, j * step
-	return x < job.wide and y < job.tall and job.seen[y * job.wide + x] == true
+	local x, y = Z.NodeAt(job, i, j)
+	return x >= 0 and y >= 0 and x < job.wide and y < job.tall and job.seen[y * job.wide + x] == true
 end
 
 -- The answer kept: the cells, smoothed (a 1-2-1 kernel each way) so that the outline is a curve and not a stair; the field's
@@ -1281,8 +1335,9 @@ function Z.ShapeField(job)
 	return field
 end
 
--- One step of a quest's work: the draw, the cells near its point, the coarse nodes, the cells round the edges (a chunk of
--- cells a step). Nothing found: the frame may be ready a frame late, so the draw is made again a frame later, a few times.
+-- One step of a quest's work. A look: the quest is drawn, the game is given its frames, then the cells near the quest's point,
+-- then the whole map on a coarse lattice, then every cell round the edges found (a chunk of cells a step). Nothing found: the
+-- next look, the lattice moved; the last look without anything: the game has no shape for it (now).
 function Z.ShapeRun(job)
 	local clock = _G.debugprofilestop
 	local started = clock and clock()
@@ -1295,6 +1350,7 @@ function Z.ShapeRun(job)
 	while not job.finished and job.spent < limit and not hold do
 		local phase, frame = job.phase, job.frame
 		if phase == "draw" then
+			job.ox, job.oy = (job.attempt + job.round) % step, ((job.attempt + job.round) * 3) % step
 			Safe(frame.SetMapID, frame, job.map)
 			Safe(frame.DrawNone, frame)
 			Safe(frame.DrawBlob, frame, job.quest, true)
@@ -1302,6 +1358,9 @@ function Z.ShapeRun(job)
 			job.draws = job.draws + 1
 			job.seen, job.inside, job.count, job.at = {}, {}, 0, 0
 			job.phase = "near"
+			-- (never asked in the frame it was drawn in: at least one, then more at each look)
+			job.waitUntil = Z.tick + (job.waits[job.attempt] or 1)
+			hold = true
 		elseif phase == "near" then
 			-- (what the game answers right at the quest's point, raw: for the dump)
 			local value = Clean((Safe(frame.UpdateMouseOverTooltip, frame, job.gx, job.gy)))
@@ -1312,20 +1371,20 @@ function Z.ShapeRun(job)
 					if (x - job.px) ^ 2 + (y - job.py) ^ 2 <= reach * reach then Z.ShapeCell(job, x, y) end
 				end
 			end
-			-- (a look again after a wait: found now, the whole work is done; found nothing, one more wait)
-			if job.probe and job.count == 0 then
-				job.phase = "retry"
-			else
-				job.probe, job.phase = nil, "coarse"
-			end
+			job.phase = "coarse"
 		elseif phase == "coarse" then
+			-- (the whole map at each look: the area may lie far from the quest's point)
 			local total = job.nw * job.nh
 			while job.at < total and job.spent < limit do
 				local i, j = job.at % job.nw, math.floor(job.at / job.nw)
 				job.at = job.at + 1
-				if Z.ShapeAllowed(job, i * step, j * step) then Z.ShapeCell(job, i * step, j * step) end
+				local x, y = Z.NodeAt(job, i, j)
+				if Z.ShapeAllowed(job, x, y) then Z.ShapeCell(job, x, y) end
 			end
-			if job.at >= total then job.phase, job.at = job.count == 0 and "retry" or "refine", 0 end
+			if job.at >= total then
+				job.passes = job.passes + 1
+				job.phase, job.at = job.count == 0 and "retry" or "refine", 0
+			end
 		elseif phase == "refine" then
 			-- (a block of cells between four nodes: the same answer at its four corners, the same for all its cells; else each is asked)
 			local total = job.nw * job.nh
@@ -1335,8 +1394,9 @@ function Z.ShapeRun(job)
 				local a, b, c, d = Z.ShapeNode(job, i, j), Z.ShapeNode(job, i + 1, j), Z.ShapeNode(job, i, j + 1), Z.ShapeNode(job, i + 1, j + 1)
 				local sure = a == b and b == c and c == d
 				if not sure or a then
-					for y = math.max(job.y0, j * step), math.min(job.y1, job.tall - 1, j * step + step - 1) do
-						for x = math.max(job.x0, i * step), math.min(job.x1, job.wide - 1, i * step + step - 1) do
+					local bx, by = Z.NodeAt(job, i, j)
+					for y = math.max(job.y0, by), math.min(job.y1, job.tall - 1, by + step - 1) do
+						for x = math.max(job.x0, bx), math.min(job.x1, job.wide - 1, bx + step - 1) do
 							if not sure then
 								Z.ShapeCell(job, x, y)
 							elseif not job.inside[y * job.wide + x] then
@@ -1354,34 +1414,42 @@ function Z.ShapeRun(job)
 			job.field = Z.ShapeField(job)
 			job.finished = true
 		else -- retry
-			if job.tries >= ZONE_SHAPE.tries then
+			if job.attempt >= #job.waits then
 				job.finished = true
 			else
-				job.tries, job.probe, job.phase = job.tries + 1, true, "draw"
-				job.waitUntil = Z.tick + ZONE_SHAPE.wait
-				hold = true
+				job.attempt, job.phase = job.attempt + 1, "draw"
 			end
 		end
 	end
 	if clock then job.ms = job.ms + clock() - started end
 	if job.finished then
 		Z.stats.samples, Z.stats.sampleMs = Z.stats.samples + job.samples, Z.stats.sampleMs + job.ms
-		Z.KeepShape(job.key, { field = job.field, cells = job.field and job.count or 0, tries = job.tries, draws = job.draws, samples = job.samples, ms = job.ms,
-			raw = table.concat(job.raw, ",", 1, math.min(#job.raw, 4)), frame = Z.FrameInfo() })
+		Z.KeepShape(job.key, { field = job.field, cells = job.field and job.count or 0, tries = job.attempt, draws = job.draws, samples = job.asked,
+			passes = job.passes, ms = job.ms, raw = table.concat(job.raw, ",", 1, math.min(#job.raw, 4)), frame = Z.FrameInfo() })
+		if job.field then Z.Store(job.key, job.inside) end
 	end
-	-- (a wait: the work goes on in the next frame, the others of this one are not held)
+	-- (a wait: the work goes on in a later frame, the others of this one are not held)
 	if hold then Z.hold = true end
 	return job.spent - before
 end
 
--- The queue's step of a quest: its work goes on, a step at a time, until done (nothing when its answer is kept).
-function Z.ShapeWork(quest, game, wide, tall)
+-- The queue's step of a quest: its work goes on, a step at a time, until done (nothing when its answer is known: kept in this
+-- session, or from an earlier one).
+function Z.ShapeWork(quest, game, wide, tall, waits, round)
 	local job
 	local function Step()
 		if Z.shapes[game.key] then return 0 end
-		job = job or Z.ShapeJob(quest, game, wide, tall)
+		if not job then
+			local inside, count = Z.Stored(game.key)
+			if inside then
+				local field = Z.ShapeField({ inside = inside, wide = wide, tall = tall })
+				Z.KeepShape(game.key, { field = field, cells = count, tries = 0, samples = 0, passes = 0, ms = 0, kept = true })
+				return count
+			end
+			job = Z.ShapeJob(quest, game, wide, tall, waits, round)
+		end
 		if job.finished then return 0 end
-		-- (a look again waits a few frames of the atlas, the game may need them: the others of this frame are not held)
+		-- (a look waits a few frames of the atlas: the others of this frame are not held)
 		if job.waitUntil and Z.tick < job.waitUntil and not Z.flushing then
 			Z.hold = true
 			table.insert(Z.queue, 1, Step)
@@ -1402,115 +1470,35 @@ function Z.ShapeWork(quest, game, wide, tall)
 	return Step
 end
 
--- The game's own drawing, shown as it is (for a quest the game places here but whose shape could not be asked) ----------
--- The game's method (QuestBlobDataProvider): frames of the canvas' size at scale 1, children of the canvas that scales, so the shape
--- sits where the map says and follows it at every step of a zoom or a pan by itself. It is drawn again for another map, other
--- quests, another canvas size, and once the scale has stood still a few frames after a zoom (the game cuts its edge for the
--- scale; a drawing made in the frame of the scale's change is made for the layout before it, and the shape would jump).
-function Z.Blobs()
-	if not ui then return nil end
-	if ui.blobs == nil then
-		local base = Z.MakeBlob(ui.world, 85, 215, 1.5)
-		local top = base and Z.MakeBlob(ui.world, 135, 255, 2.2)
-		if base and top then
-			local level = ui.zoneLayer:GetFrameLevel() + 1
-			for at, frame in ipairs({ base, top }) do
-				frame:SetSize(ui.world:GetWidth(), ui.world:GetHeight())
-				frame:SetPoint("TOPLEFT", ui.world, "TOPLEFT")
-				frame:SetFrameLevel(level + at - 1)
-			end
-			ui.blobWide, ui.blobTall = ui.world:GetWidth(), ui.world:GetHeight()
-			ui.blobs = { base, top }
-		else
-			ui.blobs = false
-		end
-	end
-	return ui.blobs or nil
-end
-
-function Z.BlobsRedraw()
-	ui.blobDirty, ui.blobStill = nil, nil
-	if not ui.blobs then return end
-	for _, frame in ipairs(ui.blobs) do Safe(frame.DrawNone, frame) end
-	local sets = ui.blobSets
-	if not sets then return end
-	for _, set in ipairs(sets) do
-		Safe(set[1].SetMapID, set[1], sets.map)
-		for _, id in ipairs(set[2]) do Safe(set[1].DrawBlob, set[1], id, true) end
-	end
-end
-
--- The quests drawn by the game: the one chosen, followed or under the mouse in the stronger frame, the others in the first.
-function Z.BlobsUpdate()
-	if not ui then return end
+-- The quests the game did not answer for, asked again softly while the atlas stays on the map (every two seconds, five times at
+-- most): a shape found makes the surface drawn again, with its fade.
+function Z.Later()
 	local z = zones
-	local ids = {}
-	for id in pairs(z and not z.habitat and z.ready and z.direct or {}) do ids[#ids + 1] = id end
-	if not ids[1] then
-		if ui.blobKey then
-			ui.blobKey, ui.blobSets = nil, nil
-			Z.BlobsRedraw()
-		end
-		return
-	end
-	local frames = Z.Blobs()
-	if not frames then return end
-	table.sort(ids, function(a, b) return tostring(a) < tostring(b) end)
-	local lit = Z.Lit()
-	local followed = PinnedQuest()
-	local base, top = {}, {}
-	for _, id in ipairs(ids) do
-		local list = (lit[id] or id == followed) and top or base
-		list[#list + 1] = id
-	end
+	if not (z and z.ready and z == Z.current and z.mutes[1] and not z.habitat and ui) then return end
 	local map = ns.AtlasMap()
-	local key = tostring(map) .. ":" .. table.concat(base, ",") .. "|" .. table.concat(top, ",")
-	if key == ui.blobKey then return end
-	ui.blobKey = key
-	ui.blobSets = { map = map, { frames[1], base }, { frames[2], top } }
-	Z.BlobsRedraw()
-	ui.blobDirty, ui.blobStill = true, 0
-end
-
--- The canvas has another size (a map of another size): the frames have it too, and are drawn again.
-function ns.AtlasShapesSize()
-	if not (ui and ui.world and ui.blobs) then return end
-	local wide, tall = ui.world:GetWidth(), ui.world:GetHeight()
-	if wide == ui.blobWide and tall == ui.blobTall then return end
-	ui.blobWide, ui.blobTall = wide, tall
-	for _, frame in ipairs(ui.blobs) do frame:SetSize(wide, tall) end
-	if ui.blobSets then ui.blobDirty, ui.blobStill = true, 0 end
-end
-
--- The canvas has another scale (a step of a zoom): marked, drawn again once it stays still.
-function ns.AtlasShapesScale()
-	if not (ui and ui.blobs) then return end
-	local scale = ns.AtlasScale()
-	if scale == ui.blobScale then return end
-	ui.blobScale = scale
-	if ui.blobSets then ui.blobDirty, ui.blobStill = true, 0 end
-end
-
--- Each frame of the atlas.
-function ns.AtlasShapesUpdate()
-	if not (ui and ui.blobDirty) then return end
-	ui.blobStill = (ui.blobStill or 0) + 1
-	if ui.blobStill >= 2 then Z.BlobsRedraw() end
-end
-
--- The quest of the game's own drawing under a point of the map (0 to 1), nil when none or when the frame cannot say.
-function Z.BlobAt(x, y)
-	local direct = zones and zones.direct
-	if not (ui and ui.blobs and ui.blobSets and direct and next(direct)) then return nil end
-	for _, frame in ipairs({ ui.blobs[2], ui.blobs[1] }) do
-		if frame.UpdateMouseOverTooltip then
-			local id = Clean((Safe(frame.UpdateMouseOverTooltip, frame, x, y)))
-			if type(id) == "number" and direct[id] then return id end
-		end
+	Z.rounds = Z.rounds or {}
+	if (Z.rounds[map] or 0) >= 5 or Z.clock < (Z.laterAt or 0) then return end
+	Z.rounds[map], Z.laterAt = (Z.rounds[map] or 0) + 1, Z.clock + 2
+	for _, mute in ipairs(z.mutes) do
+		mute.game.prior = Z.shapes[mute.game.key]
+		Z.shapes[mute.game.key] = nil
+		table.insert(Z.queue, Z.ShapeWork(mute.quest, mute.game, mute.wide, mute.tall, { 1, 10 }, Z.rounds[map]))
 	end
+	table.insert(Z.queue, function()
+		local found = false
+		for _, mute in ipairs(z.mutes) do
+			local verdict = Z.shapes[mute.game.key]
+			found = found or (verdict and verdict.field) and true or false
+		end
+		if found and zones == z then
+			Z.unions, Z.unionCount, Z.current = {}, 0, nil
+			ns.AtlasRefresh()
+		end
+		return 1
+	end)
 end
 
--- No shape found is asked again: at each opening, and when the game says its quest areas changed (a few times).
+-- No shape found is asked again: at each opening.
 function Z.Forget()
 	if not Z.unsure then return false end
 	Z.unsure = nil
@@ -1522,30 +1510,20 @@ function Z.Forget()
 end
 
 function ns.AtlasZonesOpened()
-	Z.reruns = 0
+	Z.rounds, Z.laterAt = {}, nil
 	Z.Forget()
-	if not Z.listener and CreateFrame then
-		Z.listener = CreateFrame("Frame")
-		if pcall(Z.listener.RegisterEvent, Z.listener, "QUEST_POI_UPDATE") then
-			Z.listener:SetScript("OnEvent", function()
-				if ui and (Z.reruns or 0) < 3 and ns.AtlasFrame():IsShown() and Z.Forget() then
-					Z.reruns = Z.reruns + 1
-					ns.AtlasRefresh()
-				end
-			end)
-		end
-	end
 end
 
 -- What the game's shapes came to on this map, kept as small lines of text (the last five maps), written by itself: where each
--- quest's zone comes from, the cells, the looks, the milliseconds, the game's raw answer at the quest's point, the frame.
+-- quest's zone comes from, the cells, the looks and the whole-map passes, the points asked, the milliseconds, the game's raw answer
+-- at the quest's point, the frame.
 function Z.Log(z)
 	local lines = {}
 	for id, info in pairs(z.quests) do
 		local from = info.source
 		if from then
-			lines[#lines + 1] = ("%s %s cells=%d tries=%d ms=%.1f raw=%s frame=%s%s"):format(tostring(id), from.from, from.cells or 0, from.tries or 0, from.ms or 0,
-				tostring(from.raw), tostring(from.frame), from.why and (" why=" .. from.why) or "")
+			lines[#lines + 1] = ("%s %s cells=%d tries=%d passes=%d asked=%d ms=%.1f raw=%s frame=%s%s"):format(tostring(id), from.from, from.cells or 0, from.tries or 0,
+				from.passes or 0, from.asked or 0, from.ms or 0, tostring(from.raw), tostring(from.frame), from.why and (" why=" .. from.why) or "")
 		end
 	end
 	if not lines[1] then return end
@@ -1553,7 +1531,7 @@ function Z.Log(z)
 	local db = ns.DB()
 	db.atlasShapes = type(db.atlasShapes) == "table" and db.atlasShapes or {}
 	local kept = db.atlasShapes
-	local sig = tostring(z.signature):sub(1, 60) .. "#" .. #lines .. "#" .. table.concat(lines, ";"):gsub("ms=[%d%.]+", "")
+	local sig = tostring(z.signature):sub(1, 60) .. "#" .. #lines .. "#" .. (table.concat(lines, ";"):gsub("ms=[%d%.]+", ""))
 	for at = #kept, 1, -1 do
 		if kept[at].sig == sig then return end
 		if kept[at].map == ns.AtlasMap() then table.remove(kept, at) end
@@ -1616,7 +1594,7 @@ function ns.AtlasReadZones(marks, game)
 	end
 	local isHabitat = marks[1] and marks[1].quest == "habitat"
 	local z = { wide = wide, tall = tall, cells = {}, union = {}, quests = {}, fields = {}, fieldQuest = {}, fieldWord = {}, merged = {},
-		signature = signature, habitat = isHabitat or nil, direct = {} }
+		signature = signature, habitat = isHabitat or nil, mutes = {} }
 	Z.queue = {}
 	local function Keep(entry, key)
 		entry.places = nil
@@ -1663,29 +1641,28 @@ function ns.AtlasReadZones(marks, game)
 			local gamed = made.game
 			if gamed then
 				-- (nothing of the quest is shown while the game is asked: no zone that would be taken back)
-				table.insert(Z.queue, Z.ShapeWork(quest, gamed, wide, tall))
+				table.insert(Z.queue, Z.ShapeWork(quest, gamed, wide, tall, { 1, 3 }, 0))
 				table.insert(Z.queue, function()
 					local verdict = Z.shapes[gamed.key]
 					if verdict and verdict.field then
 						local thing = tostring(quest) .. "|game"
 						entry.fields, entry.word, entry.shape = { [thing] = verdict.field }, { [thing] = entry.info.words[1] }, true
-						entry.info.source = { from = "jeu", cells = verdict.cells, ms = verdict.ms, tries = verdict.tries, raw = verdict.raw, frame = verdict.frame }
+						entry.info.source = { from = verdict.kept and "jeu (gardé)" or "jeu", cells = verdict.cells, ms = verdict.ms, tries = verdict.tries, passes = verdict.passes,
+							asked = verdict.samples, raw = verdict.raw, frame = verdict.frame }
 						Keep(entry, key)
 						return Z.Merge(z, quest, entry)
 					end
-					-- (the game placed the quest here but gave no shape to ask: its own drawing is shown as it is, no disc, no zone of ours)
-					if Z.Blobs() then
-						z.direct[quest] = true
-						z.quests[quest], z.merged[quest] = entry.info, true
-						entry.info.source = { from = "jeu direct", cells = 0, ms = verdict and verdict.ms or 0, tries = verdict and verdict.tries or 0,
-							raw = verdict and verdict.raw, frame = verdict and verdict.frame, why = verdict and verdict.why }
-						Z.litDirty = true
-						return 1
-					end
 					local data = false
 					for _, mark in ipairs(made.marks) do data = data or mark.kind ~= "area" end
-					entry.info.source = { from = data and "donnees" or "point", cells = 0, ms = verdict and verdict.ms or 0, tries = verdict and verdict.tries or 0,
+					-- (no shape from the game, for now: our data if they know the quest, else its mark alone, never a disc; asked again softly)
+					entry.info.source = { from = data and "donnees" or "muette", cells = 0, ms = verdict and verdict.ms or 0, tries = verdict and verdict.tries or 0,
+						passes = verdict and verdict.passes, asked = verdict and verdict.samples, raw = verdict and verdict.raw, frame = verdict and verdict.frame,
 						why = verdict and verdict.why }
+					if not (verdict and verdict.why) then z.mutes[#z.mutes + 1] = { quest = quest, game = gamed, wide = wide, tall = tall } end
+					if not data then
+						z.quests[quest] = entry.info
+						return 1
+					end
 					for at = #steps, 1, -1 do table.insert(Z.queue, 1, steps[at]) end
 					return 1
 				end)
@@ -1706,11 +1683,7 @@ end
 
 -- The owners of a cell (the quests whose zone it is in).
 local function ZoneOwners(x, y)
-	local owners = zones and zones.cells[math.floor(y * zones.tall) * zones.wide + math.floor(x * zones.wide)]
-	if owners then return owners end
-	-- (a quest drawn by the game itself: the game says whose it is)
-	local id = Z.BlobAt(x, y)
-	return id and { [id] = true } or nil
+	return zones and zones.cells[math.floor(y * zones.tall) * zones.wide + math.floor(x * zones.wide)] or nil
 end
 
 -- The surface inside an outline, from the outline's own segments (so the fill is exactly what the line encloses): bands
@@ -1927,7 +1900,6 @@ end
 Z.litExtra = (ZONE_FILL_CHOSEN - ZONE_FILL) / (1 - ZONE_FILL)
 function Z.DrawLit()
 	Z.litDirty = false
-	Z.BlobsUpdate()
 	if not ui.litPool then return end
 	local z = zones
 	local set = Z.Lit()
@@ -2005,7 +1977,8 @@ end
 -- Each frame of the atlas: a slice of the work (a few things a frame), the fade of what was just drawn.
 function ns.AtlasZonesUpdate(elapsed)
 	if not ui then return end
-	Z.tick, Z.framed = Z.tick + 1, 0
+	Z.tick, Z.framed, Z.clock = Z.tick + 1, 0, Z.clock + (elapsed or 0)
+	if not Z.queue[1] then Z.Later() end
 	if Z.queue[1] then
 		local clock = _G.debugprofilestop
 		local started = clock and clock()
@@ -2041,7 +2014,6 @@ function ns.AtlasDrawZones()
 			Z.HideFrom(ui.litLines, 1)
 		end
 		Z.shown = nil
-		Z.BlobsUpdate()
 		return
 	end
 	Z.shown = true
@@ -2062,7 +2034,6 @@ end
 -- The outlines keep their thickness on the screen whatever the zoom (the zones themselves sit on the canvas that
 -- scales: they follow it by themselves, at every step). Only the thickness is set again, and only when the scale moved.
 function ns.AtlasRescaleZones(force)
-	ns.AtlasShapesScale()
 	local scale = ns.AtlasScale()
 	if not force and scale == ui.zoneScale then return end
 	ui.zoneScale = scale
@@ -3933,13 +3904,11 @@ function ns.AtlasDumpContent(out)
 	-- how many cells, the milliseconds the game was asked for, the looks it took, whether the frame was made)
 	out.shapeFrame = Z.frame and true or false
 	out.frame = Z.FrameInfo()
-	out.mute = Z.mute and true or false
-	out.blobs = ui and ui.blobs and (ui.blobKey or "none") or false
 	out.shapes = {}
 	for id, info in pairs(zones and zones.quests or {}) do
 		local from = info.source
-		out.shapes[tostring(id)] = from and ("%s cells=%d ms=%.1f tries=%d raw=%s frame=%s%s"):format(from.from, from.cells or 0, from.ms or 0, from.tries or 0,
-			tostring(from.raw), tostring(from.frame), from.why and (" why=" .. from.why) or "") or "none"
+		out.shapes[tostring(id)] = from and ("%s cells=%d tries=%d passes=%d asked=%d ms=%.1f raw=%s frame=%s%s"):format(from.from, from.cells or 0, from.tries or 0,
+			from.passes or 0, from.asked or 0, from.ms or 0, tostring(from.raw), tostring(from.frame), from.why and (" why=" .. from.why) or "") or "none"
 	end
 	-- (the game asked now at the point of each quest it places on the map, the atlas open or not)
 	out.probes = {}
