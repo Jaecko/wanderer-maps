@@ -289,7 +289,7 @@ local function AddQuests(list, map)
 	if not Shown("quests") then return end
 	local quests = _G.WandererQuests
 	local marks = type(quests) == "table" and quests.Objectives and quests.Objectives(map) or {}
-	local marked, seen = {}, {}
+	local marked, seen, turned = {}, {}, {}
 	wipe(hunted)
 	local huntedSeen = {}
 	for _, mark in ipairs(marks) do
@@ -302,6 +302,7 @@ local function AddQuests(list, map)
 		marked[mark.quest] = marked[mark.quest] or mark
 		-- (who takes it back is one person: a mark; what it asks for is a zone)
 		if mark.kind == "turnin" then
+			turned[mark.quest] = true
 			Add(list, { kind = "objective", quest = mark.quest, x = mark.x, y = mark.y, title = mark.title, file = COMPLETE_ICON, level = 35, turnIn = true,
 				tip = { mark.name or mark.title, { mark.title, GOLD[1], GOLD[2], GOLD[3] }, ns.TipLine(L.ATLAS_QUEST_DONE, "blue") } })
 		end
@@ -333,8 +334,8 @@ local function AddQuests(list, map)
 		-- (a quest with marks: its line in the panel only)
 		-- (on a continent a smaller mark: the zone around it stays seen)
 		Add(list, { kind = "quest", quest = quest.id, x = quest.x, y = quest.y, title = quest.title, done = quest.done, onGame = true, size = far and 16 or nil,
-			-- (a quest the data places only in part: its own mark kept, and the game's shape drawn)
-			hidden = marked[quest.id] ~= nil and not marked[quest.id].partial,
+			-- (the game's mark, always, where the game puts it; only one to take back whose person our data names already has its own)
+			hidden = quest.done and turned[quest.id] or nil,
 			file = quest.done and COMPLETE_ICON or OBJECTIVE_ICON, level = 40, tip = { quest.title, ns.TipLine(quest.done and L.ATLAS_QUEST_DONE or L.ATLAS_QUEST_OPEN, "blue") } })
 	end
 	-- (one the game does not place here but the data does: its line in the panel too)
@@ -1867,10 +1868,13 @@ function ns.AtlasReadZones(marks, game)
 						Z.last[map .. ":" .. quest], Z.lastCount = verdict.field, Z.lastCount + 1
 						return redone + Z.Merge(z, quest, entry)
 					end
-					-- (no shape from the game: our data if they know the quest, else its mark alone, never a disc; a silence found twice
+					-- (no shape from the game, which places the quest here: it has no area, its mark alone; our data would draw one the
+					-- game's map does not have, elsewhere at times. They only stand in when the game cannot be asked at all; a silence found twice
 					-- with the atlas open is kept, one found ahead of time or with it closed is asked again at the next opening)
 					local data = false
-					for _, mark in ipairs(made.marks) do data = data or mark.kind ~= "area" end
+					if verdict and verdict.why == "frame" then
+						for _, mark in ipairs(made.marks) do data = data or mark.kind ~= "area" end
+					end
 					entry.info.source = { from = (data and "donnees" or "muette") .. (verdict and verdict.kept and " (gardée)" or ""), cells = 0, ms = verdict and verdict.ms or 0,
 						tries = verdict and verdict.tries or 0, passes = verdict and verdict.passes, asked = verdict and verdict.samples, raw = verdict and verdict.raw,
 						frame = verdict and verdict.frame, why = verdict and verdict.why }
@@ -2839,12 +2843,14 @@ local function MapEntries()
 	local open = bestiary and bestiary.Shown(ns.AtlasFrame())
 	local first = true
 	for _, unit in ipairs(bestiary and hunted or {}) do
-		if bestiary.Known(unit) then
+		-- (one never met has no name to give yet: no line of question marks)
+		local name = bestiary.Known(unit) and bestiary.Name(unit)
+		if name and name ~= "???" then
 			if first then
 				first = false
 				out[#out + 1] = { header = L.ATLAS_HUNTED, section = true }
 			end
-			out[#out + 1] = { unit = unit, title = bestiary.Name(unit), open = open == unit }
+			out[#out + 1] = { unit = unit, title = name, open = open == unit }
 		end
 	end
 	return out
