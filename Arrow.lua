@@ -201,7 +201,7 @@ local function Reached(followed)
 		local quest = step and step.quest and ns.CanOpenQuest and ns.CanOpenQuest() and step.quest or nil
 		W.Toast(nextStep and L.STEP_REACHED:format(step and Words(step) or followed.title) or L.ROUTE_DONE,
 			nextStep and L.NEXT_IS:format(Words(nextStep)) or "",
-			{ icon = ns.QUEST_ARROW, tone = "good", kicker = L.ADDON, kind = "mapsStep", kindName = L.STEP_REACHED_KIND,
+			{ icon = ns.QUEST_ARROW, tone = "good", kicker = L.ADDON, kind = "mapsStep", kindName = L.STEP_REACHED_KIND, latest = true,
 				onClick = quest and function() ns.OpenQuest(quest) end or nil })
 		Skin.Play("confirm")
 		-- (the last one: the way ends here, the arrow says so a moment and goes; the game's pin with it, when it is

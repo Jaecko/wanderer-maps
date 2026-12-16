@@ -4071,7 +4071,7 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	ui.trail:SetPoint("TOPLEFT", window, "TOPLEFT", margin + (gameLine and 0 or HEADER_LEFT), gameLine and -4 or (-margin - 8))
 	ui.crumbs, ui.crumbMarks = {}, {}
 	local gameMap = Button(window, L.ATLAS_GAME_MAP, L.ATLAS_GAME_MAP_DESC, function() ns.AtlasToGameMap() end)
-	gameMap:SetPoint("TOPRIGHT", window, "TOPRIGHT", -62, gameLine and -3 or -8)
+	gameMap:SetPoint("TOPRIGHT", window, "TOPRIGHT", -80, gameLine and -3 or -8)
 	gameMap.padBinding = function()
 		local map = _G.WorldMapFrame
 		return not (map and map:IsShown()) and "TOGGLEWORLDMAP" or nil
@@ -4085,7 +4085,7 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	function ui.TrailRoom()
 		local wide = U.Measure(window, "GetWidth", nil)
 		if not wide then return nil end
-		local buttons = 62 + 6 + 6
+		local buttons = 80 + 6 + 6
 		for _, button in ipairs({ gameMap, ui.walkButton, routes }) do buttons = buttons + (U.Measure(button, "GetWidth", 0) or 0) end
 		return wide - trailLeft - buttons - 12
 	end
@@ -4173,7 +4173,7 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	ui.listTop = CreateFrame("Frame", nil, card)
 	ui.listTop:SetHeight(1)
 	ui.listTop:SetPoint("TOPLEFT", ui.placeTitle, "BOTTOMLEFT", 0, -52)
-	ui.listTop:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, 0)
+	ui.listTop:SetPoint("TOPRIGHT", ui.placeTitle, "BOTTOMRIGHT", 0, -52)
 	ui.mapList = CreateFrame("Frame", nil, card)
 	ui.mapList:SetPoint("TOPLEFT", ui.listTop, "BOTTOMLEFT")
 	ui.mapList:SetPoint("BOTTOMRIGHT")

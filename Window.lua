@@ -15,11 +15,12 @@ local W = Wanderer
 local U = W and W.Util
 local Skin = W and W.Skin
 
-local WIDTH, ROWS = 520, 10
+local WIDTH, ROWS, MOST_ROWS = 520, 10, 30
+local FOOT, NEAREST_GAP = 30, 8 -- (the foot's buttons' height, the room between the nearest places and the list)
 local LOOK_EVERY = 2 -- seconds between two distances while shown
 local GAME_LINE = 8 -- (the game look: the tabs' frame from the window's top, their art standing a little over it)
 
-local window, tabs, list, here, clear, nearest, kept, sorter, removeSome, arrowButton
+local window, tabs, list, here, clear, nearest, kept, sorter, removeSome, arrowButton, Measure
 local tab = "route"
 local since = 0
 
@@ -77,26 +78,46 @@ local function More(entry, owner)
 	ns.NoteCard(note.map, note.x, note.y, note)
 end
 
--- The nearest services: a button for each kind known on your continent, in a row, as many as the row holds (none:
--- a word on them).
+-- The nearest services: a button for each kind known on your continent, side by side after the label, going to a new
+-- line when the width is full (none: a word on them). Gives the height taken.
+local function PlaceNearest(width)
+	local left = U.Measure(nearest.label, "GetStringWidth", 60) + 6
+	local line = Skin.Flow(nearest, nearest.list, left, 0, math.max(60, width - left), 4, 8)
+	return math.max(20, line)
+end
+
 local function DrawNearest()
-	local last
-	-- (its width as laid out; before the first layout, the window's)
-	local width = nearest:GetWidth() or 0
-	local room = (width > 0 and width or nearest.full) - U.Measure(nearest.label, "GetStringWidth", 60) - 6
+	local any = false
 	for _, kind in ipairs(ns.NEAREST_ORDER) do
 		local button = nearest.buttons[kind]
 		button.place, button.distance = ns.NearestService(kind)
-		button:ClearAllPoints()
-		local fits = button.place ~= nil and room >= button:GetWidth()
-		if fits then
-			button:SetPoint("LEFT", last or nearest.label, "RIGHT", last and 4 or 6, 0)
-			room = room - button:GetWidth() - 4
-			last = button
-		end
-		button:SetShown(fits)
+		button:SetShown(button.place ~= nil)
+		any = any or button.place ~= nil
 	end
-	nearest.empty:SetShown(last == nil)
+	nearest.empty:SetShown(not any)
+end
+
+-- The foot: its left button and its right ones (what the tab shows) on one line, else the right ones on a line above.
+-- Gives how many lines it takes, and puts the right ones there.
+local function PlaceFoot(inner)
+	local margin = window.margin
+	local need = 0
+	for _, piece in ipairs({ clear, here, sorter, removeSome, arrowButton, kept }) do
+		if piece:IsShown() then need = need + piece:GetWidth() + 8 end
+	end
+	local lines = need - 8 > inner and 2 or 1
+	for _, piece in ipairs({ kept, removeSome }) do
+		piece:ClearAllPoints()
+		piece:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -margin, margin + (lines - 1) * (FOOT + 6))
+	end
+	return lines
+end
+
+-- What the layout depends on: the lines of the foot, the height of the nearest places.
+function Measure()
+	local inner = window:GetWidth() - window.margin * 2
+	nearest:SetWidth(inner)
+	return PlaceFoot(inner), PlaceNearest(inner)
 end
 
 local function Draw()
@@ -130,6 +151,9 @@ local function Draw()
 	removeSome:SetShown(tab == "notes" and #entries > 0)
 	tabs:SetBadge("route", #ns.Route().steps, "gold")
 	tabs:SetBadge("notes", #ns.Notes(), "grey")
+	-- (more or fewer lines in the foot or the nearest places: the list takes the room, the window is laid out again)
+	local lines, near = Measure()
+	if lines .. ":" .. near ~= window.laid then window.Adapt() end
 end
 
 local function ShowTab(key)
@@ -146,28 +170,36 @@ local function NoteHere()
 	ns.NoteCard(map, x, y)
 end
 
-local function Create()
-	window = Skin.CreateWindow("WandererMapsWindow", "MEDIUM")
-	Skin.Sounds(window, Skin.SOUNDS.open, Skin.SOUNDS.close)
-	Skin.Dress(window, { "CENTER", UIParent, "CENTER", 0, 40 }, "mapsPos")
-	local _, title, margin = Skin.Header(window, "Wanderer", L.TITLE, { settings = "ext:maps" })
-	tabs = Skin.Tabs(window, { { "route", L.TAB_ROUTE }, { "notes", L.TAB_NOTES } }, ShowTab)
+
+-- Its first height: the heading, the tabs, ten rows, the nearest places on a line, the foot.
+local function FirstHeight()
+	local margin = Skin.Margin() + 8
+	local head = Skin.GameWindows and Skin.GameWindows() and GAME_LINE or margin + 30
+	return margin + head + 30 + 10 + 18 + ROWS * Skin.ROW.normal + NEAREST_GAP + 20 + 8 + FOOT + margin
+end
+
+local function Build(self)
+	local margin = self.margin
+	window = self
+	tabs = Skin.Tabs(self, { { "route", L.TAB_ROUTE }, { "notes", L.TAB_NOTES } }, ShowTab)
 	-- (the game look: the heading in the game's bar, the tabs on the top line standing on the game's divider)
 	local game = Skin.GameWindows and Skin.GameWindows()
+	self.head = game and GAME_LINE or margin + 30
 	if game then
-		tabs:SetPoint("TOPLEFT", window, "TOPLEFT", margin, -GAME_LINE)
-		local base = Skin.Rule(window)
+		tabs:SetPoint("TOPLEFT", self, "TOPLEFT", margin, -GAME_LINE)
+		local base = Skin.Rule(self)
 		base:SetPoint("TOPLEFT", tabs, "BOTTOMLEFT", 0, 0)
-		base:SetPoint("TOPRIGHT", window, "TOPRIGHT", -margin, -(GAME_LINE + 30))
+		base:SetPoint("TOPRIGHT", self, "TOPRIGHT", -margin, -(GAME_LINE + 30))
 	else
-		tabs:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, 0)
+		tabs:SetPoint("TOPLEFT", self.title, "BOTTOMLEFT", 0, 0)
 	end
-	tabs:SetPoint("RIGHT", window, "RIGHT", -margin, 0)
-	list = Skin.Table(window, {
-		width = WIDTH - margin * 2, rows = ROWS, icon = false, nameTitle = L.COL_PLACE,
+	tabs:SetPoint("RIGHT", self, "RIGHT", -margin, 0)
+	list = Skin.Table(self, {
+		width = WIDTH - margin * 2, rows = ROWS, most = MOST_ROWS, icon = false, nameTitle = L.COL_PLACE, nameLeast = 120,
 		columns = {
-			{ key = "place", title = L.COL_ZONE, width = 130, justify = "LEFT" },
-			{ key = "distance", title = L.COL_DISTANCE, width = 80 },
+			-- (the zone leaves first when the name is short of room, then the distance; the zone takes the room left over)
+			{ key = "place", title = L.COL_ZONE, width = 130, justify = "LEFT", drop = 2, grow = 1 },
+			{ key = "distance", title = L.COL_DISTANCE, width = 80, drop = 1 },
 			-- (room for the "⋯" under the mouse, at the row's end)
 			{ key = "pad", title = "", width = Skin.ROW_MORE },
 		},
@@ -192,35 +224,33 @@ local function Create()
 	})
 	list:SetPoint("TOPLEFT", tabs, "BOTTOMLEFT", 0, -10)
 	-- (the foot: one action for the tab shown, in the same place)
-	here = Skin.Button(window, L.HERE, NoteHere)
-	here:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", margin, margin)
+	here = Skin.Button(self, L.HERE, NoteHere)
+	here:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", margin, margin)
 	Skin.Tooltip(here, L.HERE_DESC)
-	clear = Skin.Button(window, L.CLEAR, function() ns.ClearAsked() end)
-	clear:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", margin, margin)
+	clear = Skin.Button(self, L.CLEAR, function() ns.ClearAsked() end)
+	clear:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", margin, margin)
 	-- (on the right of the foot: the routes kept; the notes' order and their removal by sign or zone)
-	kept = Skin.Button(window, L.KEPT_TITLE, function(self) ns.KeptRoutesCard(self) end)
-	kept:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -margin, margin)
+	kept = Skin.Button(self, L.KEPT_TITLE, function(button) ns.KeptRoutesCard(button) end)
+	kept:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -margin, margin)
 	Skin.Tooltip(kept, L.KEPT_DESC)
 	-- (the arrow's card, also reached here: the arrow itself takes only a mouse's right click)
-	arrowButton = Skin.SmallButton(window, L.ARROW_BUTTON, function() ns.ArrowCard() end, L.ARROW_BUTTON_DESC, kept:GetHeight())
+	arrowButton = Skin.SmallButton(self, L.ARROW_BUTTON, function() ns.ArrowCard() end, L.ARROW_BUTTON_DESC, kept:GetHeight())
 	arrowButton:SetPoint("RIGHT", kept, "LEFT", -8, 0)
-	removeSome = Skin.Button(window, L.REMOVE_NOTES, function(self) ns.RemoveNotesCard(self) end)
-	removeSome:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -margin, margin)
+	removeSome = Skin.Button(self, L.REMOVE_NOTES, function(button) ns.RemoveNotesCard(button) end)
+	removeSome:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -margin, margin)
 	Skin.Tooltip(removeSome, L.REMOVE_NOTES_DESC)
-	sorter = Skin.SmallButton(window, L.SORT_ADDED, function()
+	sorter = Skin.SmallButton(self, L.SORT_ADDED, function()
 		local db = ns.DB()
 		db.noteSort = db.noteSort ~= "used" and "used" or nil
 		list.offset = 0
 		Draw()
 	end, L.SORT_TIP, here:GetHeight())
 	sorter:SetPoint("RIGHT", removeSome, "LEFT", -8, 0)
-	nearest = CreateFrame("Frame", nil, window)
+	nearest = CreateFrame("Frame", nil, self)
 	nearest:SetHeight(20)
-	nearest.full = WIDTH - margin * 2
-	nearest:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", margin, margin + here:GetHeight() + 8)
-	nearest:SetPoint("RIGHT", window, "RIGHT", -margin, 0)
+	nearest:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", margin, margin + here:GetHeight() + 8)
 	nearest.label = Skin.Text(nearest, "GameTooltipTextSmall", "muted")
-	nearest.label:SetPoint("LEFT")
+	nearest.label:SetPoint("TOPLEFT", 0, -4)
 	nearest.label:SetText(L.NEAREST)
 	nearest.empty = Skin.Text(nearest, "GameTooltipTextSmall", "muted")
 	nearest.empty:SetPoint("LEFT", nearest.label, "RIGHT", 6, 0)
@@ -228,42 +258,56 @@ local function Create()
 	nearest.empty:SetJustifyH("LEFT")
 	if nearest.empty.SetWordWrap then nearest.empty:SetWordWrap(false) end
 	nearest.empty:SetText(L.NEAREST_NONE)
-	nearest.buttons = {}
+	nearest.buttons, nearest.list = {}, {}
 	for _, kind in ipairs(ns.NEAREST_ORDER) do
 		local spec = ns.SERVICE_KINDS[kind]
-		local button = Skin.SmallButton(nearest, "|T" .. spec.file .. ":14:14|t " .. L[spec.word], function(self)
-			if self.place then ns.PlaceClick(self.place) end
-		end, function(self)
-			if not self.place then return nil end
-			return { self.place.title, (U.MapName(self.place.map) or "") .. U.SEPARATOR .. L.DISTANCE:format(math.floor(self.distance + 0.5)),
+		local button = Skin.SmallButton(nearest, "|T" .. spec.file .. ":14:14|t " .. L[spec.word], function(pressed)
+			if pressed.place then ns.PlaceClick(pressed.place) end
+		end, function(shown)
+			if not shown.place then return nil end
+			return { shown.place.title, (U.MapName(shown.place.map) or "") .. U.SEPARATOR .. L.DISTANCE:format(math.floor(shown.distance + 0.5)),
 				ns.TipLine(L.SERVICE_PIN_TIP, "blue") }
 		end, 20)
 		button:Fit()
 		button:Hide()
 		nearest.buttons[kind] = button
+		nearest.list[#nearest.list + 1] = button
 	end
-	-- (its foot full of buttons: the "?" in the heading; a controller reads its own keys)
-	local help = Skin.Help(window, L.HELP_TIP .. "\n" .. L.HELP_GPS, "HEADING")
-	if help then
-		help:HookScript("OnEnter", function(self)
-			if U.UsingPad and U.UsingPad() then Skin.ShowTip(self, L.HELP_TIP_PAD .. "\n" .. L.HELP_GPS, "ANCHOR_BOTTOM") end
-		end)
-	end
-	-- (above the tabs: the heading's room, or only the top line's in the game look)
-	local head = game and GAME_LINE or margin + 30
-	window:SetSize(WIDTH, margin + head + 30 + 10 + list:GetHeight() + 12 + 28 + 30)
-	window:HookScript("OnShow", function(self)
-		self:SetScale(Skin.FitScale(self))
-		tabs:Layout()
-		ShowTab(tab)
-	end)
-	window:SetScript("OnUpdate", function(_, elapsed)
+	self:SetScript("OnUpdate", function(_, elapsed)
 		since = since + elapsed
 		if since < LOOK_EVERY then return end
 		since = 0
 		Draw()
 	end)
-	Skin.Get(window):Layout()
+end
+
+-- Every piece for this size: the list takes the height between the tabs and the nearest places, the foot stays at the foot.
+local function Layout(self, width, height)
+	local margin = self.margin
+	local inner = width - margin * 2
+	local lines, near = Measure()
+	self.laid = lines .. ":" .. near
+	nearest:SetHeight(near)
+	local top = margin + self.head + 30 + 10
+	local below = margin + lines * FOOT + (lines - 1) * 6 + 8 + near + NEAREST_GAP
+	list:Resize(inner, math.max(18 + Skin.ROW.normal, height - top - below))
+	-- (the nearest places stand right under the last row of the list)
+	nearest:ClearAllPoints()
+	nearest:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 0, -NEAREST_GAP)
+end
+
+local function Refresh()
+	tabs:Layout()
+	ShowTab(tab)
+end
+
+local function Create()
+	local help = L.HELP_TIP .. "\n" .. L.HELP_GPS
+	Skin.Window({ name = "WandererMapsWindow", title = L.TITLE, settings = "ext:maps", point = { "CENTER", UIParent, "CENTER", 0, 40 }, save = "mapsPos",
+		key = "maps", width = WIDTH, height = FirstHeight(), minWidth = 400, minHeight = 440, maxWidth = 900, maxHeight = 1000,
+		-- (its foot full of buttons: the "?" in the heading; a controller reads its own keys)
+		help = help, helpPad = L.HELP_TIP_PAD .. "\n" .. L.HELP_GPS,
+		Build = Build, Layout = Layout, Refresh = Refresh })
 end
 
 -- Maps off: said, no window (a route drawn with nothing behind it reads as a bug); an open window can still be closed.
@@ -275,16 +319,16 @@ local function Off()
 end
 
 function ns.Toggle()
-	if window and window:IsShown() then return window:Hide() end
+	if window and window:IsShown() then return window:Close() end
 	if Off() then return end
 	if not window then Create() end
-	window:Show()
+	window:Open()
 end
 
 function ns.Open()
 	if Off() then return end
 	if not window then Create() end
-	window:Show()
+	window:Open()
 end
 
 -- Init -----------------------------------------------------------------------------------------------------
@@ -311,8 +355,8 @@ end
 
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
-	-- (API 21: the kit's cards, Skin.Resizable for the atlas, the screen-fitted scale, Util.AfterFight)
-	if (W.API or 1) < 27 then return W.Print(L.NEEDS_WANDERER) end
+	-- (API 31: Skin.Window, the one maker of every window, resizable)
+	if (W.API or 1) < 31 then return W.Print(L.NEEDS_WANDERER) end
 	W.RegisterExtension({
 		key = "maps",
 		addon = ADDON,

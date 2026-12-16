@@ -491,22 +491,16 @@ end
 
 -- The window ------------------------------------------------------------------------------------------------------
 
+-- Its first size: most of the screen, up to the greatest; what the player drew it to is kept in Db().w and .h.
 local function StartingSize()
-	local db = Db()
 	local screenWide, screenTall = UIParent:GetWidth(), UIParent:GetHeight()
-	local wide = db.w or math.min(WIDTH_MOST, screenWide * SCREEN_SHARE)
-	local tall = db.h or math.min(HEIGHT_MOST, screenTall * SCREEN_SHARE)
-	return math.max(WIDTH_LEAST, wide), math.max(HEIGHT_LEAST, tall)
+	return math.max(WIDTH_LEAST, math.min(WIDTH_MOST, screenWide * SCREEN_SHARE)), math.max(HEIGHT_LEAST, math.min(HEIGHT_MOST, screenTall * SCREEN_SHARE))
 end
 
-local function Create()
-	window = Skin.CreateWindow("WandererMapsAtlas", "MEDIUM")
-	window:SetSize(StartingSize())
-	window:Hide()
-	Skin.Sounds(window, Skin.SOUNDS.open, Skin.SOUNDS.close)
-	Skin.Dress(window, { "CENTER", UIParent, "CENTER", 0, 10 }, "mapsAtlasPos")
-	local _, title, margin = Skin.Header(window, "Wanderer", L.ATLAS, { settings = "ext:maps" })
-	ui = { margin = margin, title = title, pins = {}, rows = {} }
+local function Build(self)
+	window = self
+	local margin = self.margin
+	ui = { margin = margin, title = self.title, pins = {}, rows = {} }
 	local clip = CreateFrame("Frame", nil, window)
 	clip:SetClipsChildren(true)
 	clip:EnableMouse(true)
@@ -540,25 +534,8 @@ local function Create()
 	clip:SetScript("OnLeave", function() ui.overCanvas = false end)
 	-- (a controller: the map has its cursor, the cross stays for the list and the buttons)
 	clip.padIgnored = true
-	if Skin.PadHolds then
-		-- (the left button: a note where the cursor stands, as Alt + click)
-		-- (its word is said by the cursor's own hint: no second line under the window)
-		-- (API 21: while the stick drives the cursor, the list button chosen before says nothing of its own keys)
-		local owns = (W.API or 1) >= 21 and function() return padOn end or nil
-		Skin.PadWindow(window, { click = PadClick, right = PadRight, wheel = PadWheel, alt = PadNote, onNavigate = PadLeave, owns = owns })
-	end
 	window:SetScript("OnUpdate", Tick)
 	ns.AtlasBuildContent(window, margin, Top(), RIGHT_COLUMN, STRIP)
-	-- (its size is yours: the kit's corner to pull, the game's own sign; its size and its place kept once let go)
-	local grip = Skin.Resizable(window, { minWidth = WIDTH_LEAST, minHeight = HEIGHT_LEAST, maxWidth = WIDTH_MOST + 500,
-		maxHeight = HEIGHT_MOST + 300, onResized = function(wide, tall)
-			Db().w, Db().h = wide, tall
-			Relayout()
-		end })
-	grip.padIgnored = true -- (dragged: a mouse's)
-	grip:SetScript("OnEnter", function(self) ns.ShowTip(self, { L.ATLAS_RESIZE }, "ANCHOR_LEFT") end)
-	grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	window:HookScript("OnSizeChanged", function() Relayout() end)
 	window:HookScript("OnShow", function() ns.AtlasListen(true) end)
 	window:HookScript("OnHide", function()
 		ns.AtlasListen(false)
@@ -571,6 +548,26 @@ local function Create()
 		PadLeave()
 		Db().map = map
 	end)
+end
+
+-- The canvas, the panel and the strip for this size (the map's own pieces follow: Relayout).
+local function Layout() Relayout() end
+
+local function Create()
+	-- (the left button: a note where the cursor stands, as Alt + click; its word is said by the cursor's own hint, and
+	-- while the stick drives the cursor the list button chosen before says nothing of its own keys)
+	local pad = Skin.PadHolds and { click = PadClick, right = PadRight, wheel = PadWheel, alt = PadNote, onNavigate = PadLeave,
+		owns = (W.API or 1) >= 21 and function() return padOn end or nil } or nil
+	local wide, tall = StartingSize()
+	Skin.Window({ name = "WandererMapsAtlas", title = L.ATLAS, settings = "ext:maps", point = { "CENTER", UIParent, "CENTER", 0, 10 },
+		save = "mapsAtlasPos", key = "atlas", width = wide, height = tall, minWidth = WIDTH_LEAST, minHeight = HEIGHT_LEAST,
+		maxWidth = WIDTH_MOST + 500, maxHeight = HEIGHT_MOST + 300, pad = pad, Build = Build, Layout = Layout,
+		-- (its size kept where it always was)
+		size = { get = function() local db = Db() return db.w and { db.w, db.h } or nil end,
+			set = function(w, h) Db().w, Db().h = w, h end } })
+	window.grip.padIgnored = true -- (dragged: a mouse's)
+	window.grip:SetScript("OnEnter", function(self) ns.ShowTip(self, { L.ATLAS_RESIZE }, "ANCHOR_LEFT") end)
+	window.grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
 -- Opens it on a map (none: where you are), at a place of it if given.
