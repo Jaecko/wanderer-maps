@@ -756,7 +756,7 @@ local function NewPin()
 	pin:SetScript("OnLeave", function(self)
 		local data = self.data
 		if data and data.leave then data.leave(self) end
-		GameTooltip:Hide()
+		Skin.HideTip(self)
 		DrawArc(nil)
 	end)
 	return pin
@@ -2475,7 +2475,7 @@ function ns.AtlasHoverZone(x, y)
 	if not owners then
 		if hoveredZone then
 			hoveredZone = nil
-			if GameTooltip:GetOwner() == ui.clip then GameTooltip:Hide() end
+			Skin.HideTip(ui.clip)
 		end
 		return
 	end
@@ -3030,7 +3030,7 @@ local function ListRow(list, at)
 		if not (entry and (entry.id or entry.unit)) then return end
 		Paint(self, false)
 		if entry.id then ns.AtlasLitQuest(nil) end
-		GameTooltip:Hide()
+		Skin.HideTip(self)
 	end)
 	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	row.padRight, row.padRightWord = true, L.PAD_PLACE -- (the top button: its right click, the quest's card)
@@ -3788,7 +3788,7 @@ local function DragStart(row)
 	dragging = { row = row, from = row.index, ghost = ui.dragGhost }
 	row:SetAlpha(0.3)
 	if row.LockHighlight then row:LockHighlight() end
-	GameTooltip:Hide()
+	Skin.HideTip(row, true)
 	Skin.Play("click")
 	ui.strip:SetScript("OnUpdate", DragUpdate)
 	DragUpdate()

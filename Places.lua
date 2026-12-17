@@ -19,6 +19,7 @@ function ns.Settings() return W and W.Settings and W.Settings("maps") or nil end
 -- A tooltip in the kit's lines ({ title (gold), { words, r, g, b } or words, ... }) for a frame not ours to hook
 -- (a map pin, a row whose side changes): the kit's own.
 function ns.ShowTip(owner, lines, anchor) return Skin.ShowTip(owner, lines, anchor) end
+function ns.HideTip(owner) return Skin.HideTip(owner) end
 -- A tooltip line in one of the kit's colors (text, soft, blue: a hint).
 function ns.TipLine(words, role)
 	local c = Skin.COLORS[role] or Skin.COLORS.text

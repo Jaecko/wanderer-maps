@@ -185,7 +185,7 @@ function WandererMapsServicePinMixin:OnMouseEnter()
 end
 
 function WandererMapsServicePinMixin:OnMouseLeave()
-	GameTooltip:Hide()
+	ns.HideTip(self)
 end
 
 function WandererMapsServicePinMixin:OnMouseUp(button, upInside)

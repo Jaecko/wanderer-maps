@@ -109,7 +109,7 @@ function WandererMapsPinMixin:OnMouseEnter()
 end
 
 function WandererMapsPinMixin:OnMouseLeave()
-	GameTooltip:Hide()
+	ns.HideTip(self)
 end
 
 -- A click on a pin (whichever way the engine passes it on: once).

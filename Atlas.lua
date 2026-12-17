@@ -567,7 +567,7 @@ local function Create()
 			set = function(w, h) Db().w, Db().h = w, h end } })
 	window.grip.padIgnored = true -- (dragged: a mouse's)
 	window.grip:SetScript("OnEnter", function(self) ns.ShowTip(self, { L.ATLAS_RESIZE }, "ANCHOR_LEFT") end)
-	window.grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	window.grip:SetScript("OnLeave", function(self) Skin.HideTip(self) end)
 end
 
 -- Opens it on a map (none: where you are), at a place of it if given.
