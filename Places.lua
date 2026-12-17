@@ -593,30 +593,29 @@ function ns.TickQuest(questID, kinds)
 	return ticked
 end
 
+-- (a new order: the route goes on in it, from its first step not done; the arrow and the lines follow it)
+local function FollowOrder(route) route.current = NextOpen(route, 0) or math.max(1, math.min(route.current, #route.steps)) end
+
 function ns.MoveStep(index, by)
 	local steps = ns.Route().steps
 	local other = index + by
 	if not (steps[index] and steps[other]) then return end
 	steps[index], steps[other] = steps[other], steps[index]
-	local route = ns.Route()
-	if route.current == index then route.current = other elseif route.current == other then route.current = index end
+	FollowOrder(ns.Route())
 	ns.PlanLegs()
 	ns.Changed()
 end
 
--- A step taken from its place and put at another (dragged along the atlas' route): the others close up, the one
--- followed stays followed wherever it now stands. True when it moved.
+-- A step taken from its place and put at another (dragged along the atlas' route): the others close up, the route
+-- goes on in the new order from its first step not done. True when it moved.
 function ns.MoveStepTo(from, to)
 	local route = ns.Route()
 	local steps = route.steps
 	to = math.max(1, math.min(tonumber(to) or 0, #steps))
 	if not steps[from] or from == to then return false end
-	local followed = steps[route.current]
 	local step = table.remove(steps, from)
 	table.insert(steps, to, step)
-	for index, each in ipairs(steps) do
-		if each == followed then route.current = index end
-	end
+	FollowOrder(route)
 	ns.PlanLegs()
 	ns.Changed()
 	return true
