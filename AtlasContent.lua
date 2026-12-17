@@ -964,21 +964,31 @@ function ns.AtlasSearchWidth(hint)
 end
 
 -- The card's buttons: on one line when they fit side by side (the words are longer in some languages), else the share button
--- goes on a line of its own above, never over another.
+-- goes at the right end of the line above (after "Add to route" and "Note"), else on a line of its own, the lines above
+-- moved up: never over another.
 function ns.AtlasCardButtons()
 	local card, open, share, abandon = ui and ui.card, ui and ui.openButton, ui and ui.shareButton, ui and ui.abandonButton
 	if not (card and open and share and abandon) then return end
+	local add, note, remove, go = ui.addButton, ui.noteButton, ui.removeButton, ui.goButton
 	local room = card:GetWidth() or 0
-	local need = (open:IsShown() and (open:GetWidth() or 0) + 6 or 0) + (share:GetWidth() or 0) + 6 + (abandon:GetWidth() or 0)
+	local function Wide(button) return button and button:IsShown() and (button:GetWidth() or 0) + 6 or 0 end
+	local need = Wide(open) + (share:GetWidth() or 0) + 6 + (abandon:GetWidth() or 0)
+	local above = Wide(add) + Wide(note) + Wide(remove) + (share:GetWidth() or 0)
+	local lift = 0
 	share:ClearAllPoints()
 	abandon:ClearAllPoints()
 	abandon:SetPoint("BOTTOMRIGHT", 0, 6)
 	if room <= 0 or need <= room then
 		share:SetPoint("LEFT", open:IsShown() and open or card, open:IsShown() and "RIGHT" or "LEFT", open:IsShown() and 6 or 0, 0)
 		if not open:IsShown() then share:SetPoint("BOTTOMLEFT", 0, 6) end
+	elseif above <= room then
+		share:SetPoint("BOTTOMRIGHT", 0, 34)
 	else
-		share:SetPoint("BOTTOMLEFT", open, "TOPLEFT", 0, 4)
+		share:SetPoint("BOTTOMLEFT", 0, 34)
+		lift = 28
 	end
+	if add then add:ClearAllPoints() add:SetPoint("BOTTOMLEFT", 0, 34 + lift) end
+	if go then go:ClearAllPoints() go:SetPoint("BOTTOMLEFT", 0, 62 + lift) end
 end
 
 -- The labels of the pins that would lie over each other: the chosen quest's, the one under the mouse, then the most important
@@ -3387,7 +3397,6 @@ local function DrawChosen()
 		ui.shareButton:Show()
 		ui.shareButton:SetEnabled(Pushable(data.quest))
 		ui.abandonButton:Show()
-		ns.AtlasCardButtons()
 	elseif data.kind == "giver" then
 		ui.objectives:SetText(table.concat(data.lines or {}, "\n"))
 		place = { map = ns.AtlasMap(), x = data.x, y = data.y, title = data.title }
@@ -3413,6 +3422,8 @@ local function DrawChosen()
 		ui.addButton:Show()
 		ui.noteButton:Show()
 	end
+	-- (the buttons placed once all of them are shown or hidden)
+	ns.AtlasCardButtons()
 	-- (your own step or note: it can be taken away from here too)
 	if data.kind == "step" or data.kind == "note" then
 		ui.removeButton:SetLabel(data.kind == "step" and L.ATLAS_REMOVE_STEP or L.ATLAS_REMOVE_NOTE)
