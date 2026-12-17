@@ -464,6 +464,7 @@ function ns.Init()
 			if not (atlas and atlas:IsShown()) then W.Print(L.ATLAS_DUMP_CLOSED) end
 			return W.Print(L.ATLAS_DUMP_DONE)
 		end
+		if text:find("^%s*trajet") or text:find("^%s*route") then return ns.RouteDump() end
 		if text:find("^%s*atlas") then return ns.AtlasToggle() end
 		if text:find("^%s*tour") then return ns.GatherTourToggle() end
 		ns.Toggle()

@@ -379,6 +379,44 @@ local function Look()
 	end
 end
 
+-- What the arrow follows and why it is reached or not, said in the chat and kept in the saved variables
+-- (WandererMapsDB.routeDump): /wmaps trajet. Read only, nothing changes.
+function ns.RouteDump()
+	local route = ns.Route()
+	local out = { time = date("%Y-%m-%d %H:%M:%S"), current = route.current, leg = route.leg, steps = {}, legs = {} }
+	local here = C_Map and U.Clean(U.Safe(C_Map.GetBestMapForUnit, "player"))
+	local px, py, instance = ns.Here()
+	out.here = { map = here, zone = ns.ZoneOf and here and ns.ZoneOf(here) or nil, wx = px, wy = py, instance = instance,
+		taxi = U.Clean(U.Safe(UnitOnTaxi, "player")) and true or false }
+	for index, step in ipairs(route.steps) do
+		out.steps[index] = ("%d %s map=%s x=%.3f y=%.3f done=%s"):format(index, tostring(step.title), tostring(step.map), step.x or -1, step.y or -1, tostring(step.done))
+	end
+	for index, leg in ipairs(route.legs or {}) do
+		out.legs[index] = ("%d %s target=%s map=%s x=%.3f y=%.3f cross=%s %s"):format(index, tostring(leg.kind), tostring(leg.target), tostring(leg.map),
+			leg.x or -1, leg.y or -1, tostring(leg.cross), tostring(leg.name))
+	end
+	local followed = ns.Followed()
+	if followed then
+		local angle, distance, flying = ns.Bearing(followed)
+		out.followed = { title = followed.title, map = followed.map, x = followed.x, y = followed.y, step = followed.step, member = followed.member,
+			reach = followed.reach, distance = distance, angle = angle, flying = flying, legTarget = followed.leg and followed.leg.target,
+			crossed = followed.leg and followed.leg.cross and ns.InZone and ns.InZone(followed.leg.cross) or false,
+			planned = route.planned, sinceReached = GetTime() - reachedAt }
+	end
+	WandererMapsDB.routeDump = out
+	W.Print(("trajet : étape %s/%d, tronçon %s/%d"):format(tostring(route.current), #route.steps, tostring(route.leg), #(route.legs or {})))
+	if followed then
+		local f = out.followed
+		W.Print(("suit : %s | distance %s | arrivée sous %s | en vol %s | traversé %s"):format(tostring(f.title),
+			f.distance and ("%.0f"):format(f.distance) or "?", tostring(f.reach), tostring(f.flying), tostring(f.crossed)))
+	else
+		W.Print("suit : rien")
+	end
+	W.Print(("ici : carte %s, zone %s, monde %s"):format(tostring(out.here.map), tostring(out.here.zone), px and ("%.0f, %.0f"):format(px, py) or "?"))
+	for _, line in ipairs(out.legs) do W.Print("  " .. line) end
+	W.Print("Gardé dans les variables : /reload puis WandererMaps.lua (routeDump).")
+end
+
 -- The map of the point followed, in the atlas (a click on the arrow when you are elsewhere).
 local function OpenMap(map)
 	if map then ns.AtlasShow(map) end
