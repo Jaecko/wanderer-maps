@@ -1,10 +1,25 @@
-# Wanderer Maps 1.3.83
+# Wanderer Maps 1.3.89
+
+### New
+- Places by their coordinates: "/way 45.2 62.1 name", "/way zone 45 62 name", several lines pasted at once; two numbers in the atlas's search too.
+- Follow someone of your group with the arrow: a click on their mark on the atlas, or the arrow's card.
+- The rares of the zone on the atlas, with Wanderer Bestiary (a layer, off).
+- The guided route learns where you walk from one zone to another, and goes through there afterwards (an option, on).
 
 ### Fixed
-- Atlas: the list of this map's quests keeps your journal's order: choosing a quest no longer shuffles it.
-- Atlas: every quest of yours keeps its mark where the game puts it, and a quest the game gives no zone for shows its mark alone, never a zone of ours elsewhere. Creatures you never met no longer show as "???" in the list.
-- Atlas: changing map clears the zones of the one before at once; on a continent, your quests' zones lie in their own region.
-- Atlas: the zones already known show as soon as the map opens, and are asked for ahead of time, out of fights.
-- Atlas: titles no longer pile up on each other (the others come under the mouse), the green squares of the gathering layer are gone, Share and Abandon no longer overlap, and the search hint fits its box.
-- Atlas: your quest zones take the very shape the game gives them, islands included, drawn by Wanderer: they follow the map while you zoom and scroll. A shape found is kept, and shows at once next time. A quest Wanderer Maps knew nothing about no longer gets a small round zone in the wrong place.
-- The blue of a zone follows its outline exactly: no more square steps, nothing spilling over.
+- On a taxi, flying over a step of the route no longer ticks it.
+- Steps put in another order: the route goes on in that order, from its first step not done; the arrow and the lines follow at once.
+
+### Changed
+- The arrow, the marker in the world and the arrow to your corpse stay on with TomTom or a guide's arrow too. A pin you or another addon placed still stays where it is.
+- The map key opens the atlas with another map addon loaded too.
+
+Fixed (controller)
+- Atlas: what can be gathered in the zone, behind its facts, is read with the controller.
+
+New (controller)
+- A place of the atlas is said in the chat from its card.
+
+### New
+- Its windows are resized by their corner (double click: the first size back), each character keeping its own. Their content follows: lists gain rows, columns take the room or give it, texts wrap.
+- Needs Wanderer 1.4.186: an older one is said.
