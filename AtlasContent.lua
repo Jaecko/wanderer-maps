@@ -855,15 +855,18 @@ end
 
 -- A place on the map shown even past its edges (the line toward a step in another zone): nil on another continent.
 local function Toward(place, map)
-	if place.map == map then return place.x, place.y end
-	local wx, wy, instance = U.MapToWorld(place.map, place.x, place.y)
+	if place.map == map and place.x then return place.x, place.y end
+	-- (a leg of the way carries its world point; a step is turned into one)
+	local wx, wy, instance = place.wx, place.wy, place.instance
+	if not wx then wx, wy, instance = U.MapToWorld(place.map, place.x, place.y) end
 	if not (wx and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil end
 	local _, point = Safe(C_Map.GetMapPosFromWorldPos, instance, CreateVector2D(wx, wy), map)
 	if type(point) ~= "table" then return nil end
 	return Clean(point.x), Clean(point.y)
 end
 
--- The route's dots: from you to your next step, then from step to step, wherever they are: the part of each leg
+-- The route's dots: from you through the waypoints of the way to your next step (the same as the minimap's:
+-- crossings, flight masters, docks), then from step to step, wherever they are: the part of each leg
 -- that crosses the map shown (a step in another zone: the line goes to this map's edge, toward it). A step on
 -- another continent cuts the line there.
 local function DrawRouteDots()
@@ -897,6 +900,23 @@ local function DrawRouteDots()
 	end
 	if map and Shown("route") then
 		local last = youAt and { youAt[1], youAt[2] } or nil
+		local function Through(place, jump)
+			local x, y = Toward(place, map)
+			if x and y then
+				if last and not jump then Dots(last[1], last[2], x, y) end
+				last = { x, y }
+			else
+				last = nil
+			end
+		end
+		-- (the way to the step followed: its legs left, planned as the arrow follows them; the stone jumps)
+		local current = ns.CurrentStep()
+		if current and not current.done and ns.CurrentLeg() and route.legs then
+			for at = route.leg or 1, #route.legs do
+				local leg = route.legs[at]
+				if leg.target ~= "goal" then Through(leg, leg.kind == "hearth") elseif leg.kind == "hearth" then last = nil end
+			end
+		end
 		for number, step in ipairs(route.steps) do
 			if number >= route.current and not step.done then
 				local x, y = Toward(step, map)
