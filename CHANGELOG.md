@@ -1,9 +1,8 @@
-# Wanderer Maps 1.3.93
-
-### Changed
-- The route line on the Atlas goes through the same passages as the minimap and the arrow: passes, flight masters and docks on the way to the step followed.
-- /wmaps trajet tells what the arrow follows, the distance and each leg of the route, to understand a route that goes wrong.
-- Built on Wanderer's shared pieces. Needs Wanderer 1.4.206.
+# Wanderer Maps 1.3.96
 
 ### Fixed
-- On the Atlas quest card, Share no longer covers Add to route.
+- On the game's world map, the route's line no longer crosses the map toward a step of another zone: it stops at the steps of the zone shown, and the notes of another zone are no longer placed outside the map.
+- On the Atlas, the route's line is placed like the pins and the minimap: no more strokes across the sea toward the wrong side of the world.
+
+### Changed
+- Tells Wanderer's cinematic view how long the flight still lasts, for the camera to come home before the landing.

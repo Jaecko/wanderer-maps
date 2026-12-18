@@ -900,6 +900,7 @@ local function DrawRouteDots()
 			dot:Show()
 		end
 	end
+	ns.atlasLine = nil -- (the points the line went through, for the atlas dump)
 	if map and Shown("route") then
 		local last = youAt and { youAt[1], youAt[2] } or nil
 		ns.atlasLine = {}

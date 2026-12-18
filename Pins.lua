@@ -258,7 +258,6 @@ function ns.FarMap(map)
 	return type(kind) == "number" and kind <= CONTINENT or false
 end
 
--- The pins' data for the notes on a map: { kind = "note" | "dot" | "group", place, x, y, zone, count }.
 -- A place on the map shown, only when it falls inside it (a place of another zone gives numbers outside: not here).
 local function Inside(place, map)
 	local x, y = ns.OnMap(place, map)
@@ -266,6 +265,7 @@ local function Inside(place, map)
 	return nil
 end
 
+-- The pins' data for the notes on a map: { kind = "note" | "dot" | "group", place, x, y, zone, count }.
 function ns.NotePins(map)
 	local pins = {}
 	local far = ns.FarMap(map)
