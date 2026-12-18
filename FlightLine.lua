@@ -433,7 +433,9 @@ end
 -- Where the flight stands, followed whether the line is seen or not (the stops passed are learned from it).
 local function Follow(elapsedFrame)
 	local px, py, here = ns.Here()
-	local where = ns.FollowFlight(flight, GetTime() - flight.start, px, py, here)
+	local where, left, guessed = ns.FollowFlight(flight, GetTime() - flight.start, px, py, here)
+	-- (the seconds left, read by Wanderer's cinematic view: the camera home before the landing)
+	flight.left, flight.leftAt, flight.leftGuessed = left, GetTime(), guessed
 	if flight.changed then
 		flight.changed = nil
 		Keep()
@@ -621,6 +623,11 @@ function ns.RefreshFlightLine() ShowBar() end
 
 -- (tests: the flight under way)
 function ns.FlightNow() return flight end
+-- The seconds left of the flight followed now (and whether they are guessed), nil without one.
+function ns.FlightLeft()
+	if not (flight and flight.left and flight.leftAt) then return nil end
+	return math.max(0, flight.left - (GetTime() - flight.leftAt)), flight.leftGuessed and true or false
+end
 
 function ns.InitFlightLine()
 	driver = CreateFrame("Frame")

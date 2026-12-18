@@ -502,6 +502,8 @@ function ns.Init()
 		return On() and settings and settings.atlas and ns.AtlasShow ~= nil or false
 	end
 	_G.WandererMaps = {
+		-- (Wanderer's cinematic view: the seconds left of the flight, and whether they are guessed)
+		FlightLeft = function() if ns.FlightLeft then return ns.FlightLeft() end end,
 		-- (Wanderer Maps on: its route and notes offered; off, the others offer the game's own pin alone)
 		IsOn = On,
 		-- (Wanderer Professions: its spots setting or a trade changed)

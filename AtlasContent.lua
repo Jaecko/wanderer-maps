@@ -856,9 +856,11 @@ end
 -- A place on the map shown even past its edges (the line toward a step in another zone): nil on another continent.
 local function Toward(place, map)
 	if place.map == map and place.x then return place.x, place.y end
-	-- (a leg of the way carries its world point; a step is turned into one)
-	local wx, wy, instance = place.wx, place.wy, place.instance
-	if not wx then wx, wy, instance = U.MapToWorld(place.map, place.x, place.y) end
+	-- (by its place on its own map first, as the pins and the minimap place it; the world point a leg carries only when
+	-- the map gives none)
+	local wx, wy, instance
+	if place.map and place.x then wx, wy, instance = U.MapToWorld(place.map, place.x, place.y) end
+	if not wx then wx, wy, instance = place.wx, place.wy, place.instance end
 	if not (wx and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil end
 	local _, point = Safe(C_Map.GetMapPosFromWorldPos, instance, CreateVector2D(wx, wy), map)
 	if type(point) ~= "table" then return nil end
@@ -900,8 +902,10 @@ local function DrawRouteDots()
 	end
 	if map and Shown("route") then
 		local last = youAt and { youAt[1], youAt[2] } or nil
+		ns.atlasLine = {}
 		local function Through(place, jump)
 			local x, y = Toward(place, map)
+			ns.atlasLine[#ns.atlasLine + 1] = (place.name or place.title or "?") .. " " .. tostring(x) .. "," .. tostring(y)
 			if x and y then
 				if last and not jump then Dots(last[1], last[2], x, y) end
 				last = { x, y }
@@ -920,6 +924,7 @@ local function DrawRouteDots()
 		for number, step in ipairs(route.steps) do
 			if number >= route.current and not step.done then
 				local x, y = Toward(step, map)
+				ns.atlasLine[#ns.atlasLine + 1] = "step " .. number .. " " .. tostring(x) .. "," .. tostring(y)
 				if x and y then
 					if last then Dots(last[1], last[2], x, y) end
 					last = { x, y }
@@ -4458,7 +4463,7 @@ function ns.AtlasDumpContent(out)
 	local dots = 0
 	for _, dot in ipairs(ui and ui.dots or {}) do if dot:IsShown() then dots = dots + 1 end end
 	out.route = { current = route.current, layer = Shown("route") and true or false, habitat = HabitatHere() and true or false,
-		you = youAt and (youAt[1] .. "," .. youAt[2]) or "none", dots = dots, steps = {} }
+		you = youAt and (youAt[1] .. "," .. youAt[2]) or "none", dots = dots, steps = {}, line = ns.atlasLine }
 	for number, step in ipairs(route.steps) do
 		local x, y
 		if map then x, y = OnThisMap(step, map) end
