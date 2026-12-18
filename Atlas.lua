@@ -617,28 +617,18 @@ end
 
 -- The game's map key opens the atlas: for this session only, your key bindings stay as they are, and the key goes
 -- back by itself when this is off.
-local keyOwner, takenKeys
+local gameKeys
 local TAKEN_KEYS = { TOGGLEWORLDMAP = "WANDERERMAPS_ATLAS", TOGGLEQUESTLOG = "WANDERERMAPS_JOURNAL" }
 
+-- (Wanderer's Skin.TakeGameKeys sets the bindings; asked again when the settings change)
 function ns.AtlasPlaceKey()
-	if InCombatLockdown() then return U.AfterFight("mapsAtlasKey", ns.AtlasPlaceKey) end
-	local settings = ns.Settings()
-	local keys, words = {}, {}
-	if settings and settings.enabled and settings.atlas and GetBindingKey then
-		for game, ours in pairs(TAKEN_KEYS) do
-			for _, key in ipairs({ GetBindingKey(game) }) do
-				keys[key] = ours
-				words[#words + 1] = key .. "=" .. ours
-			end
-		end
+	if not gameKeys then
+		gameKeys = Skin.TakeGameKeys({ key = "mapsAtlasKey", map = TAKEN_KEYS, wanted = function()
+			local settings = ns.Settings()
+			return settings and settings.enabled and settings.atlas and true or false
+		end })
 	end
-	table.sort(words)
-	local now = table.concat(words, ",")
-	if now == (takenKeys or "") then return end
-	takenKeys = now
-	keyOwner = keyOwner or CreateFrame("Frame")
-	Safe(ClearOverrideBindings, keyOwner)
-	for key, ours in pairs(keys) do Safe(SetOverrideBinding, keyOwner, false, key, ours) end
+	gameKeys.Apply()
 end
 
 BINDING_NAME_WANDERERMAPS_ATLAS = L.ATLAS
@@ -662,23 +652,20 @@ local function FromGameMap()
 	ns.AtlasSetPanel("map")
 end
 
+-- The atlas's button on the game's map, over its pins (the kit's Skin.GameWindowButton). Made once at login, never
+-- while the game's map is open: the controller interface watches what is made in it.
 local gameMapButton
-local function RefreshGameMapButton()
-	if not gameMapButton then return end
-	local settings = ns.Settings()
-	gameMapButton:SetShown(settings and settings.enabled and settings.atlas and true or false)
-end
-
--- (made once at login, never while the game's map is open: the controller interface watches what is made in it)
+local function RefreshGameMapButton() if gameMapButton then gameMapButton.Refresh() end end
 local function CreateGameMapButton()
 	if gameMapButton or not WorldMapFrame then return end
-	local holder = type(WorldMapFrame.ScrollContainer) == "table" and WorldMapFrame.ScrollContainer or WorldMapFrame
-	gameMapButton = Skin.SmallButton(WorldMapFrame, L.ATLAS, FromGameMap, L.ATLAS_BUTTON_DESC, 22)
-	gameMapButton:SetPoint("BOTTOMLEFT", holder, "BOTTOMLEFT", 8, 8)
-	gameMapButton:SetFrameStrata(WorldMapFrame:GetFrameStrata())
-	gameMapButton:SetFrameLevel(math.min(9000, (holder:GetFrameLevel() or 1) + 1500))
-	ns.atlasGameMapButton = gameMapButton
-	RefreshGameMapButton()
+	gameMapButton = Skin.GameWindowButton({ frame = function() return WorldMapFrame end, text = L.ATLAS, tip = L.ATLAS_BUTTON_DESC,
+		onClick = FromGameMap, height = 22, point = { "BOTTOMLEFT", "BOTTOMLEFT", 8, 8 }, level = 1500,
+		anchor = function(frame) return type(frame.ScrollContainer) == "table" and frame.ScrollContainer or frame end,
+		shown = function()
+			local settings = ns.Settings()
+			return settings and settings.enabled and settings.atlas and true or false
+		end })
+	ns.atlasGameMapButton = gameMapButton.Button()
 end
 
 function ns.InitAtlas()
@@ -706,9 +693,7 @@ function ns.InitAtlas()
 	end
 	-- (the game asked ahead of time, softly, while the atlas is closed)
 	ns.AtlasAdvanceStart()
-	local events = CreateFrame("Frame")
-	for _, event in ipairs({ "UPDATE_BINDINGS", "PLAYER_ENTERING_WORLD" }) do events:RegisterEvent(event) end
-	events:SetScript("OnEvent", function() ns.AtlasPlaceKey() end)
+	ns.AtlasPlaceKey()
 	ns.OnChanged(function()
 		RefreshGameMapButton()
 		ns.AtlasPlaceKey()

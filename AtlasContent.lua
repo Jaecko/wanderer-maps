@@ -3305,15 +3305,6 @@ local function ShareQuest(id)
 	if not ok then W.Print(L.ATLAS_REFUSED) end
 end
 
--- An item's name for a screen: the game's, else the one Wanderer kept, else "..." while it comes (Wanderer's
--- Util.ItemLabel; an older Wanderer: asked for here); never its number.
-local function ItemLabel(id)
-	if U.ItemLabel then return (U.ItemLabel(id)) end
-	local name = U.ItemName(id)
-	if not name then U.LoadItem(id) end
-	return name or "..."
-end
-
 -- The items that go with a quest abandoned (the game's own question names them): their names, or nil.
 local function AbandonItems(id)
 	local log = C_QuestLog
@@ -3326,7 +3317,7 @@ local function AbandonItems(id)
 	local names = {}
 	for _, item in ipairs(list) do
 		item = Clean(item)
-		if item then names[#names + 1] = ItemLabel(item) end
+		if item then names[#names + 1] = (U.ItemLabel(item)) end
 	end
 	return names[1] and table.concat(names, ", ") or nil
 end
