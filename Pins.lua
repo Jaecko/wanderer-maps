@@ -259,13 +259,20 @@ function ns.FarMap(map)
 end
 
 -- The pins' data for the notes on a map: { kind = "note" | "dot" | "group", place, x, y, zone, count }.
+-- A place on the map shown, only when it falls inside it (a place of another zone gives numbers outside: not here).
+local function Inside(place, map)
+	local x, y = ns.OnMap(place, map)
+	if x and y and x >= 0 and x <= 1 and y >= 0 and y <= 1 then return x, y end
+	return nil
+end
+
 function ns.NotePins(map)
 	local pins = {}
 	local far = ns.FarMap(map)
 	local groups, order = {}, {}
 	for _, note in ipairs(ns.Notes()) do
 		if ns.NoteShown(note) then
-			local x, y = ns.OnMap(note, map)
+			local x, y = Inside(note, map)
 			if x and not far then
 				pins[#pins + 1] = { kind = "note", place = note, x = x, y = y }
 			elseif x then
@@ -401,7 +408,7 @@ local function Provider()
 			line = {}
 		end
 		for index, step in ipairs(route.steps) do
-			local x, y = ns.OnMap(step, map)
+			local x, y = Inside(step, map)
 			if not x and index >= route.current and not step.done then Flush() end
 			if x then
 				local current = index == route.current
