@@ -555,9 +555,8 @@ end
 -- The pins ---------------------------------------------------------------------------------------------------------
 
 -- The quest you follow now: the one pinned in front of Wanderer Quests' list, else the game's own focus.
--- (given to the game's own focus too, by Wanderer Quests or here, out of a fight and with the game's map closed: that
--- map would rebuild its quest marks under our name and be refused; without Wanderer Quests and in a fight, the quest
--- followed here is ours, until the game's own focus changes)
+-- (never written into the game's own focus: its map would rebuild its quest marks under our name and be refused;
+-- without Wanderer Quests the quest followed here is ours, until the game's own focus changes)
 -- (ns.follow: { id, game: the game's focus when it was chosen })
 function ns.GameFocus()
 	return C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and Clean(Safe(C_SuperTrack.GetSuperTrackedQuestID)) or nil
@@ -597,10 +596,6 @@ end
 local function FollowQuest(id)
 	local quests = _G.WandererQuests
 	if type(quests) == "table" and quests.Front then return quests.Front(id) end
-	local super, map = _G.C_SuperTrack, _G.WorldMapFrame
-	if super and super.SetSuperTrackedQuestID and not InCombatLockdown() and not (map and map:IsShown()) then
-		Safe(super.SetSuperTrackedQuestID, id)
-	end
 	ns.follow = { id = id, game = ns.GameFocus() }
 end
 
