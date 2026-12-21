@@ -164,7 +164,8 @@ local function DrawArt(on, id)
 	if ns.WORLD_PIECES and ns.WORLD_PIECES[id] then
 		ns.DrawLand(target, id, kind, true)
 	else
-		ns.DrawExplored(target, id)
+		-- (our own maps, dungeon floors and caves: nothing explored to read from the game)
+		if not (ns.Underground and ns.Underground.Ours(id)) then ns.DrawExplored(target, id) end
 		if Enum and Enum.UIMapType and kind == Enum.UIMapType.Continent then ns.DrawLand(target, id, kind, false) end
 	end
 	return layerWide, layerTall
@@ -350,10 +351,7 @@ end
 
 -- The map shown ---------------------------------------------------------------------------------------------------
 
--- smooth: glides there from the map shown (a click on a zone, back out, the wheel), else shown at once.
--- cx, cy (out to the map around, by the wheel): that map one notch out of the one left, not whole, what is under the
--- mouse kept under it.
--- A dungeon's or a cave's floors over the map's corner (its name alone when it has one floor): a click shows another.
+-- A dungeon's or a cave's floors over the map's corner (nothing when it has one floor): a click shows another.
 local function DrawFloors()
 	if not (ui and ui.floors) then return end
 	local floors, at = nil, nil
@@ -387,6 +385,9 @@ local function DrawFloors()
 	ui.floors:Show()
 end
 
+-- smooth: glides there from the map shown (a click on a zone, back out, the wheel), else shown at once.
+-- cx, cy (out to the map around, by the wheel): that map one notch out of the one left, not whole, what is under the
+-- mouse kept under it.
 function ns.AtlasSetMap(id, smooth, cx, cy)
 	if not id or not MapInfo(id) then return false end
 	local before = map
@@ -644,6 +645,8 @@ local function PadMove(elapsed)
 	if padX <= 0 and padY <= 0 then padX, padY = wide / 2, tall / 2 end
 	local x, y = stickX, stickY
 	if math.abs(x) > PAD_DEAD or math.abs(y) > PAD_DEAD then
+		-- (the stick during a glide: the glide ends where it was going, the stick moves from there)
+		if glide then EndGlide() end
 		if not padOn and Skin.PadRefreshHint then
 			padOn = true
 			Skin.PadRefreshHint()

@@ -52,12 +52,6 @@ function UG.Floors(id)
 	end
 end
 
--- A dungeon's first floor by its instance number (GetInstanceInfo's), nil when it has no map.
-function UG.DungeonFloor(instance, index)
-	local dungeon = DATA.dungeons[instance]
-	local floor = dungeon and (dungeon.floors[index or 1] or dungeon.floors[1])
-	return floor and floor.id or nil
-end
 -- The dungeon behind a door (its name as Wanderer Quests says it, the zone it stands in): its floor to open (the one
 -- last looked at there, else the first), nil when it has no map. The name is matched as the game says it in your
 -- language (GetRealZoneText of the instance), or within it (a wing: "Scarlet Monastery Graveyard"), in its zone.
@@ -66,22 +60,34 @@ local function Plain(text)
 	local plain = text:lower():gsub("^the ", ""):gsub("^les? ", ""):gsub("^la ", "")
 	return plain
 end
-local function Matches(wanted, said)
+-- How well a name the game or our tables give matches the door's: 2 the same, 1 within it (the longest wins), else 0.
+local function Score(wanted, said)
 	said = Plain(said)
-	return said ~= nil and (wanted == said or wanted:find(said, 1, true) ~= nil)
+	if not said then return 0 end
+	if wanted == said then return 2 end
+	return wanted:find(said, 1, true) and 1 + #said / 1000 or 0
+end
+-- (each dungeon's names, read from the game once: the instances in a fixed order, the same answer every time)
+local doorNames
+local function DoorNames()
+	if doorNames then return doorNames end
+	doorNames = {}
+	for instance, dungeon in pairs(DATA.dungeons) do
+		local own = DATA.names[dungeon.floors[1].id]
+		doorNames[#doorNames + 1] = { instance = instance, zone = dungeon.zone, own = own and own[1],
+			real = GetRealZoneText and Clean(Safe(GetRealZoneText, instance)) or nil }
+	end
+	table.sort(doorNames, function(a, b) return a.instance < b.instance end)
+	return doorNames
 end
 function UG.DungeonForDoor(name, zone, lastFloor)
-	local wanted, found = Plain(name), nil
+	local wanted = Plain(name)
 	if not wanted then return nil end
-	-- (its zone first; then anywhere: Blackrock Mountain's doors stand between two zones)
-	for _, strict in ipairs({ true, false }) do
-		for instance, dungeon in pairs(DATA.dungeons) do
-			local real = GetRealZoneText and Clean(Safe(GetRealZoneText, instance))
-			local own = DATA.names[dungeon.floors[1].id]
-			if not found and (not strict or dungeon.zone == zone) and (Matches(wanted, real) or (own and Matches(wanted, own[1]))) then
-				found = instance
-			end
-		end
+	-- (the best match; in its zone first, Blackrock Mountain's doors standing between two zones)
+	local found, best = nil, 0
+	for _, entry in ipairs(DoorNames()) do
+		local score = math.max(Score(wanted, entry.real), Score(wanted, entry.own)) + (entry.zone == zone and 0.5 or 0)
+		if score >= 1 and score > best then found, best = entry.instance, score end
 	end
 	if not found then return nil end
 	if lastFloor and Floor(lastFloor) and Floor(lastFloor).instance == found then return lastFloor end
@@ -138,7 +144,7 @@ local function PlayerOn(id)
 	local v = b[3] + (b[9] - X) / (b[9] - b[6]) * (b[5] - b[3])
 	return u, v
 end
-UG.PlayerOn = PlayerOn
+UG.PlayerOn = PlayerOn -- (tests)
 
 -- Whether a point of the world is inside a floor's box (its height too): the floor you stand on.
 local function Holds(box, X, Y, Z)
@@ -214,7 +220,8 @@ function API.GetMapRectOnMap(id, on)
 	if cave then
 		local r = cave.rect
 		if on == cave.zone then return r[1], r[2], r[3], r[4] end
-		local x0, x1, y0, y1 = C_Map.GetMapRectOnMap(cave.zone, on)
+		local x0, x1, y0, y1 = Safe(C_Map.GetMapRectOnMap, cave.zone, on)
+		x0, x1, y0, y1 = Clean(x0), Clean(x1), Clean(y0), Clean(y1)
 		if not (x0 and x1 and y0 and y1) then return nil end
 		return x0 + r[1] * (x1 - x0), x0 + r[2] * (x1 - x0), y0 + r[3] * (y1 - y0), y0 + r[4] * (y1 - y0)
 	end

@@ -868,7 +868,7 @@ local function Toward(place, map)
 	local wx, wy, instance
 	if place.map and place.x then wx, wy, instance = U.MapToWorld(place.map, place.x, place.y) end
 	if not wx then wx, wy, instance = place.wx, place.wy, place.instance end
-	if not (wx and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil end
+	if not (wx and C_Map.GetMapPosFromWorldPos and CreateVector2D) or (ns.Underground and ns.Underground.Ours(map)) then return nil end
 	local _, point = Safe(C_Map.GetMapPosFromWorldPos, instance, CreateVector2D(wx, wy), map)
 	if type(point) ~= "table" then return nil end
 	return Clean(point.x), Clean(point.y)
@@ -2548,7 +2548,7 @@ end
 -- The zone under the mouse, lit (the game's own picture for it).
 function ns.AtlasHighlight(map, x, y)
 	local glow = ui.glow
-	if not map or not C_Map.GetMapHighlightInfoAtPosition then return glow:Hide() end
+	if not map or not C_Map.GetMapHighlightInfoAtPosition or (ns.Underground and ns.Underground.Ours(map)) then return glow:Hide() end
 	local file, _, percentX, percentY, wide, tall, left, top = Safe(C_Map.GetMapHighlightInfoAtPosition, map, x, y)
 	file, percentX, percentY, wide, tall, left, top = Clean(file), Clean(percentX), Clean(percentY), Clean(wide), Clean(tall), Clean(left), Clean(top)
 	if not (file and file ~= 0 and percentX and wide and left and wide > 0) then return glow:Hide() end
