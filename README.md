@@ -12,8 +12,11 @@ An extension of [Wanderer](https://github.com/Jaecko/wanderer): it needs Wandere
 - The game's own marker in the world on the point followed; the route on the minimap.
 - The continents in one piece: every zone's own land drawn where it lies on its continent's map, as sharp as on its own map; the land you have not explored yet softened, on the zones' maps too. Drawn by the map's own engine, from the game's own pieces.
 - Beside the zone's name: its levels in the color of their difficulty for you, the fishing skill its waters ask, how many areas you have explored. Optional marks for the town services you have visited and a notice for a flight master not found yet.
+- Dungeons and caves in the atlas: the maps WoW Forever ships but never shows. In a dungeon, its map floor by floor; a dungeon's entrance opens it; caves and mines reached from their zone by the wheel, opened when you are inside.
 - Opened from Wanderer's menu, a key of yours or /wmaps. Settings in Wanderer's options.
 
 More on [wanderer-addon.com](https://wanderer-addon.com).
 
 The minimap pins are placed by [HereBeDragons](https://github.com/Nevcairiel/HereBeDragons) (Nevcairiel, BSD license), with LibStub (public domain) and CallbackHandler-1.0 (BSD), fetched when the addon is packaged.
+
+The dungeons' and caves' maps are Blizzard's own pictures, read from the game; where each lies comes from Blizzard's map tables (Burning Crusade and Mists of Pandaria Classic, read through wago.tools). The idea of showing them came from [OpenMap](https://github.com/openmap-world/openmap) (jigrobbulus); none of its code is used here.

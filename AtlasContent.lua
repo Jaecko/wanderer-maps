@@ -13,6 +13,8 @@ local GOLD = Skin and Skin.COLORS.gold
 -- (a controller in hand: the tips say its buttons, not the mouse's)
 local function UsingPad() return U.UsingPad and U.UsingPad() or false end
 local Safe, Clean = U and U.Safe, U and U.Clean
+-- (the maps the game ships but never shows, dungeon floors and caves, answered as its own: Underground.lua)
+local C_Map = ns.MapAPI or C_Map
 -- (an item's modified click, the game's way: Shift links it, Ctrl tries it on; true when handled)
 local ItemClick = U and rawget(U, "ItemClick") or function(link)
 	if link and IsModifiedClick() and HandleModifiedItemClick then
@@ -2736,7 +2738,8 @@ function ns.AtlasClick(button, x, y)
 		return
 	end
 	local child = ns.AtlasChildAt(x, y)
-	if child then return ns.AtlasSetMap(child, true) end
+	-- (a cave: the wheel goes down into it; a click there stays for the quests around its mouth)
+	if child and not (ns.Underground and ns.Underground.IsCave(child)) then return ns.AtlasSetMap(child, true) end
 	-- (a zone of a quest: that quest; several there: the next one, click after click)
 	local owners = ZoneOwners(x, y)
 	-- (a creature's habitat: its card beside the atlas)
@@ -2771,7 +2774,7 @@ local function ClearPanel()
 	if ui.factsHover then ui.factsHover:Hide() end
 	ui.chip:Set(nil)
 	ui.chip2:Set(nil)
-	for _, button in ipairs({ ui.goButton, ui.addButton, ui.noteButton, ui.removeButton, ui.openButton, ui.backButton, ui.shareButton, ui.abandonButton, ui.rewards }) do button:Hide() end
+	for _, button in ipairs({ ui.goButton, ui.addButton, ui.noteButton, ui.removeButton, ui.openButton, ui.planButton, ui.backButton, ui.shareButton, ui.abandonButton, ui.rewards }) do button:Hide() end
 	-- (the lists of quests are put away after the drawing, only when not drawn again: hidden meanwhile, the search
 	-- you type in would lose its keyboard at each key)
 	for _, list in pairs(lists) do list.drawn = false end
@@ -3405,6 +3408,11 @@ local function DrawChosen()
 		ui.about:SetText(L.ATLAS_DOCK_TO:format(data.to.name or "?"))
 	elseif data.kind == "door" then
 		ui.chip:Set(data.raid and L.ATLAS_RAID or L.ATLAS_DUNGEON, "blue")
+		-- (its own map, floor by floor, when the game ships one: Underground.lua)
+		local under = ns.Underground
+		local plan = under and under.DungeonForDoor(data.title, data.place and data.place.map, ns.AtlasDb().floor)
+		ui.planButton.map = plan
+		ui.planButton:SetShown(plan ~= nil)
 	elseif data.kind == "poi" then
 		ui.about:SetText(data.about or "")
 	elseif data.kind == "step" then
@@ -4230,6 +4238,10 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 		if chosen and chosen.quest and type(quests) == "table" and quests.Reveal then quests.Reveal(chosen.quest) end
 	end, L.ATLAS_OPEN_QUEST_DESC)
 	ui.openButton:SetPoint("BOTTOMLEFT", 0, 6)
+	ui.planButton = Skin.SmallButton(card, L.ATLAS_DUNGEON_PLAN, function(self)
+		if self.map then ns.AtlasSetMap(self.map, true) end
+	end, L.ATLAS_DUNGEON_PLAN_DESC)
+	ui.planButton:SetPoint("BOTTOMLEFT", 0, 6)
 	ui.shareButton = Skin.SmallButton(card, L.ATLAS_SHARE, function()
 		if chosen and chosen.quest then ShareQuest(chosen.quest) end
 	end, L.ATLAS_SHARE_DESC)

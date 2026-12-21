@@ -13,6 +13,8 @@ local Skin = W and W.Skin
 -- (the family's gold: its accents)
 local GOLD = Skin and Skin.COLORS.gold
 local Safe, Clean = U and U.Safe, U and U.Clean
+-- (the maps the game ships but never shows, dungeon floors and caves, answered as its own: Underground.lua)
+local C_Map = ns.MapAPI or C_Map
 -- (the controller's tests came with Wanderer's API 18: an older one has no pad)
 local function UsingPad() return U.UsingPad and U.UsingPad() or false end
 
@@ -351,6 +353,40 @@ end
 -- smooth: glides there from the map shown (a click on a zone, back out, the wheel), else shown at once.
 -- cx, cy (out to the map around, by the wheel): that map one notch out of the one left, not whole, what is under the
 -- mouse kept under it.
+-- A dungeon's or a cave's floors over the map's corner (its name alone when it has one floor): a click shows another.
+local function DrawFloors()
+	if not (ui and ui.floors) then return end
+	local floors, at = nil, nil
+	if ns.Underground then floors, at = ns.Underground.Floors(map) end
+	if not (floors and #floors > 1) then
+		ui.floors:Hide()
+		return
+	end
+	local x = 0
+	for index, id in ipairs(floors) do
+		local button = ui.floorButtons[index]
+		if not button then
+			button = Skin.SmallButton(ui.floors, "", function(self)
+				if self.map and self.map ~= map then
+					Skin.Play("click")
+					ns.AtlasSetMap(self.map)
+				end
+			end, nil, 22)
+			ui.floorButtons[index] = button
+		end
+		local _, name = ns.Underground.Names(id)
+		button.map = id
+		button:SetLabel(Skin.Colorize(name or tostring(index), index == at and "gold" or "label"))
+		button:ClearAllPoints()
+		button:SetPoint("TOPLEFT", ui.floors, "TOPLEFT", x, 0)
+		button:Show()
+		x = x + button:GetWidth() + 4
+	end
+	for index = #floors + 1, #ui.floorButtons do ui.floorButtons[index]:Hide() end
+	ui.floors:SetWidth(math.max(1, x))
+	ui.floors:Show()
+end
+
 function ns.AtlasSetMap(id, smooth, cx, cy)
 	if not id or not MapInfo(id) then return false end
 	local before = map
@@ -390,6 +426,9 @@ function ns.AtlasSetMap(id, smooth, cx, cy)
 		offsetY = cy - (y0 + v * (y1 - y0)) * mapTall * Scale()
 	end
 	Apply()
+	-- (a dungeon's floor looked at: the one opened next time there, until you stand on another)
+	if ns.Underground and ns.Underground.IsDungeon(map) then Db().floor = map end
+	DrawFloors()
 	ns.AtlasMapChanged()
 	if from and map ~= before then StartGlide(from) end
 	return true
@@ -427,8 +466,11 @@ local function Wheel(direction, cx, cy)
 	Notch(direction, cx, cy)
 end
 
--- The map where you are (the zone, else what is around it).
+-- The map where you are: the dungeon you are in (its floor) or the cave you are inside, else the zone, else what is
+-- around it.
 local function WhereYouAre()
+	local under = ns.Underground and ns.Underground.WhereYouAre(Db().floor)
+	if under then return under end
 	local here = Clean(Safe(C_Map.GetBestMapForUnit, "player"))
 	return here or Db().map or EASTERN_KINGDOMS
 end
@@ -461,6 +503,9 @@ end
 -- The mouse on the map ---------------------------------------------------------------------------------------------
 
 local function ChildAt(x, y)
+	-- (a cave of the zone shown, under its place: the wheel goes down into it, as into a zone)
+	local cave = ns.Underground and ns.Underground.CaveAt(map, x, y)
+	if cave then return cave, (ns.Underground.Names(cave)) end
 	local info = Safe(C_Map.GetMapInfoAtPosition, map, x, y)
 	local child = type(info) == "table" and Clean(info.mapID)
 	if child and child ~= map then return child, Clean(info.name) end
@@ -724,6 +769,12 @@ local function Build(self)
 	ghostGround:SetAllPoints()
 	ghost = { frame = ui.ghost, tiles = CreateTexturePool(ui.ghost, "BACKGROUND", 0), land = CreateTexturePool(ui.ghost, "BORDER", 0),
 		backdrop = ghostGround }
+	-- (a dungeon's or a cave's floors, one button each, over the map's top left corner: DrawFloors)
+	ui.floors = CreateFrame("Frame", nil, clip)
+	ui.floors:SetPoint("TOPLEFT", clip, "TOPLEFT", 8, -8)
+	ui.floors:SetSize(1, 22)
+	ui.floors:SetFrameLevel(ui.overlay:GetFrameLevel() + 20)
+	ui.floorButtons = {}
 	clip:SetScript("OnMouseDown", PressDown)
 	clip:SetScript("OnMouseUp", PressUp)
 	clip:SetScript("OnMouseWheel", function(_, delta)
