@@ -4057,16 +4057,20 @@ function ns.AtlasMapChanged()
 end
 
 local listening
-local refreshSoon
+local refreshSoon, landStale
 function ns.AtlasListen(on)
 	if not listening then
 		listening = CreateFrame("Frame")
 		refreshSoon = U.Debounce(0.15, function()
 			local window = ns.AtlasFrame()
-			if window and window:IsShown() then ns.AtlasRefresh() end
+			if window and window:IsShown() then
+				if landStale then ns.AtlasDrawLand() end
+				ns.AtlasRefresh()
+			end
+			landStale = nil
 		end)
 		listening:SetScript("OnEvent", function(_, event)
-			if event == "MAP_EXPLORATION_UPDATED" then ns.AtlasDrawLand() end
+			if event == "MAP_EXPLORATION_UPDATED" then landStale = true end
 			refreshSoon()
 		end)
 	end
@@ -4378,7 +4382,11 @@ end
 -- A frame of the driver: a slice of the work, stopped at once when the game says so.
 function Z.AdvanceStep()
 	local advance = Z.advance
-	if not (advance.dirty or advance.list) or not Z.AdvanceWanted() then return end
+	if not (advance.dirty or advance.list) then
+		if Z.driver then Z.driver:SetScript("OnUpdate", nil) end
+		return
+	end
+	if not Z.AdvanceWanted() then return end
 	if advance.dirty then
 		if Z.Now() < advance.at then return end
 		advance.dirty, advance.list = nil, Z.AdvanceList()
@@ -4412,7 +4420,7 @@ function ns.AtlasAdvanceStart()
 		pcall(Z.driver.RegisterEvent, Z.driver, event)
 	end
 	Z.driver:SetScript("OnEvent", function(_, event) Z.AdvanceEvent(event) end)
-	Z.driver:SetScript("OnUpdate", function() Z.AdvanceStep() end)
+	-- (the per frame step is set only while there is work: AdvanceEvent sets it, AdvanceStep takes it off)
 end
 
 function Z.AdvanceEvent(event)
@@ -4423,6 +4431,7 @@ function Z.AdvanceEvent(event)
 		Z.loading = nil
 	end
 	Z.advance.dirty, Z.advance.at = true, Z.Now() + (event == "PLAYER_ENTERING_WORLD" and 6 or 3)
+	if Z.driver then Z.driver:SetScript("OnUpdate", function() Z.AdvanceStep() end) end
 end
 ns.AtlasAdvanceEvent, ns.AtlasAdvanceStep = Z.AdvanceEvent, Z.AdvanceStep
 
