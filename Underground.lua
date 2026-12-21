@@ -146,14 +146,16 @@ local function PlayerOn(id)
 end
 UG.PlayerOn = PlayerOn -- (tests)
 
--- Whether a point of the world is inside a floor's box (its height too): the floor you stand on.
+-- Whether a point of the world is inside a floor's box: the floor you stand on. (The height counts only when the game
+-- gives one: an addon is told 0.)
 local function Holds(box, X, Y, Z)
-	return X >= box[6] and X <= box[9] and Y >= box[7] and Y <= box[10] and (not Z or (Z >= box[8] and Z <= box[11]))
+	return X >= box[6] and X <= box[9] and Y >= box[7] and Y <= box[10] and (not Z or Z == 0 or (Z >= box[8] and Z <= box[11]))
 end
 
 -- The map of the place where you are now, when it is one of ours: the dungeon you are in (the floor you stand on,
--- else the one last looked at, else its first), or the cave you are inside. Nil elsewhere.
-function UG.WhereYouAre(lastFloor)
+-- else the one last looked at, else its first), or the cave you are inside (the floor last looked at there, else its
+-- first: the game says no floor in a cave). lastCave: { [a cave's first floor] = the floor last looked at }. Nil elsewhere.
+function UG.WhereYouAre(lastFloor, lastCave)
 	local name, kind, _, _, _, _, _, instance = Safe(GetInstanceInfo)
 	instance = Clean(instance)
 	if Clean(name) and Clean(kind) ~= "none" and instance and DATA.dungeons[instance] then
@@ -180,7 +182,10 @@ function UG.WhereYouAre(lastFloor)
 	local position = zone and Safe(C_Map.GetPlayerMapPosition, zone, "player")
 	if not position or (Util.IsSecret and Util.IsSecret(position)) then return nil end
 	local x, y = Safe(position.GetXY, position)
-	return UG.CaveAt(zone, Clean(x), Clean(y))
+	local cave = UG.CaveAt(zone, Clean(x), Clean(y))
+	local seen = cave and type(lastCave) == "table" and lastCave[cave]
+	if seen and Cave(seen) and Cave(seen).floors[1] == cave then return seen end
+	return cave
 end
 
 -- C_Map's questions, ours answered here -----------------------------------------------------------------------------
@@ -245,4 +250,28 @@ function API.GetPlayerMapPosition(id, unit)
 	local x, y = PlayerOn(id)
 	if not (x and y) or x < 0 or x > 1 or y < 0 or y > 1 then return nil end
 	return setmetatable({ x = x, y = y }, Position)
+end
+
+-- Diagnostic (/wmaps atlas, with the atlas's own): whether the game loads each picture of ours (SetTexture says it),
+-- where the game says you stand (inside a dungeon an addon may be told nothing), and the map that would open now.
+function UG.Dump(out)
+	local probe = UG.probe or UIParent:CreateTexture(nil, "BACKGROUND")
+	UG.probe = probe
+	probe:Hide()
+	local checked, failed = 0, {}
+	local function Check(id, tiles)
+		for _, file in ipairs(tiles) do
+			checked = checked + 1
+			local ok, loaded = pcall(probe.SetTexture, probe, file)
+			if not (ok and loaded ~= false) then failed[#failed + 1] = id .. ":" .. file end
+		end
+	end
+	for id, floor in pairs(floorsOf) do Check(id, floor.tiles) end
+	for id, cave in pairs(DATA.caves) do Check(id, cave.tiles) end
+	probe:SetTexture(nil)
+	local y, x, z, instance = Safe(UnitPosition, "player")
+	local name, kind, _, _, _, _, _, instanceID = Safe(GetInstanceInfo)
+	out.underground = { pictures = checked, missing = failed, instance = Clean(instanceID), instanceName = Clean(name),
+		instanceKind = Clean(kind), position = { Clean(y), Clean(x), Clean(z), Clean(instance) },
+		indoors = Clean(Safe(IsIndoors)) and true or false, opens = UG.WhereYouAre() }
 end

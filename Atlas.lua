@@ -429,6 +429,12 @@ function ns.AtlasSetMap(id, smooth, cx, cy)
 	Apply()
 	-- (a dungeon's floor looked at: the one opened next time there, until you stand on another)
 	if ns.Underground and ns.Underground.IsDungeon(map) then Db().floor = map end
+	-- (and a cave's, by the cave: the game never says which floor of a cave you stand on)
+	if ns.Underground and ns.Underground.IsCave(map) then
+		local floors = ns.Underground.Floors(map)
+		Db().caveFloors = type(Db().caveFloors) == "table" and Db().caveFloors or {}
+		Db().caveFloors[floors[1]] = map
+	end
 	DrawFloors()
 	ns.AtlasMapChanged()
 	if from and map ~= before then StartGlide(from) end
@@ -470,7 +476,7 @@ end
 -- The map where you are: the dungeon you are in (its floor) or the cave you are inside, else the zone, else what is
 -- around it.
 local function WhereYouAre()
-	local under = ns.Underground and ns.Underground.WhereYouAre(Db().floor)
+	local under = ns.Underground and ns.Underground.WhereYouAre(Db().floor, Db().caveFloors)
 	if under then return under end
 	local here = Clean(Safe(C_Map.GetBestMapForUnit, "player"))
 	return here or Db().map or EASTERN_KINGDOMS
@@ -772,8 +778,9 @@ local function Build(self)
 	ghostGround:SetAllPoints()
 	ghost = { frame = ui.ghost, tiles = CreateTexturePool(ui.ghost, "BACKGROUND", 0), land = CreateTexturePool(ui.ghost, "BORDER", 0),
 		backdrop = ghostGround }
-	-- (a dungeon's or a cave's floors, one button each, over the map's top left corner: DrawFloors)
-	ui.floors = CreateFrame("Frame", nil, clip)
+	-- (a dungeon's or a cave's floors, one button each, over the map's top left corner: DrawFloors; on the window, not the
+	-- map, so that a controller reaches them, the map's own pieces being left to its cursor)
+	ui.floors = CreateFrame("Frame", nil, window)
 	ui.floors:SetPoint("TOPLEFT", clip, "TOPLEFT", 8, -8)
 	ui.floors:SetSize(1, 22)
 	ui.floors:SetFrameLevel(ui.overlay:GetFrameLevel() + 20)
@@ -975,6 +982,7 @@ function ns.AtlasDump()
 	local files = here and Safe(C_Map.GetMapArtLayerTextures, here, 1)
 	out.files = type(files) == "table" and #files or 0
 	ns.AtlasDumpContent(out)
+	if ns.Underground then ns.Underground.Dump(out) end
 	ns.DB().atlasDump = out
 	return out
 end
