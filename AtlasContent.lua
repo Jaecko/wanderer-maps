@@ -668,7 +668,7 @@ local function PinClick(self, button)
 		if quest then ChoosePlace(quest) end
 		return
 	end
-	if data.kind == "group" then return ns.AtlasSetMap(data.zone) end
+	if data.kind == "group" then return ns.AtlasSetMap(data.zone, true) end
 	if button == "RightButton" then return ns.AtlasPlaceCard(data, self) end
 	if IsShiftKeyDown() and data.place then return ns.ChatLink(data.place.map, data.place.x, data.place.y, data.title) end
 	if IsControlKeyDown() and data.place then return ns.AddStep(data.place.map, data.place.x, data.place.y, data.title) end
@@ -2736,7 +2736,7 @@ function ns.AtlasClick(button, x, y)
 		return
 	end
 	local child = ns.AtlasChildAt(x, y)
-	if child then return ns.AtlasSetMap(child) end
+	if child then return ns.AtlasSetMap(child, true) end
 	-- (a zone of a quest: that quest; several there: the next one, click after click)
 	local owners = ZoneOwners(x, y)
 	-- (a creature's habitat: its card beside the atlas)
@@ -3925,7 +3925,7 @@ local function Crumb(n)
 	crumb:SetScript("OnClick", function(self)
 		if not self.map then return end
 		Skin.Play("click")
-		ns.AtlasSetMap(self.map)
+		ns.AtlasSetMap(self.map, true)
 	end)
 	ui.crumbs[n] = crumb
 	return crumb

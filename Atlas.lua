@@ -26,6 +26,9 @@ local RIGHT_COLUMN = 290
 local STRIP = 44
 local ZOOMS = { 1, 1.6, 2.5, 4, 6 }
 local ZOOM_SPEED = 14
+local GLIDE_TIME = 0.55 -- seconds of a glide into a zone or back out to the map around it
+local FADE_TIME = 0.3 -- two maps with no tie (another continent): a soft fade from one to the other
+local DIVE_FILL = 0.75 -- the wheel goes into the zone under the mouse once it would fill this much of the canvas
 local DRAG_LEAST = 4 -- pixels before a press on the map is a drag
 local FOLLOW_EVERY = 0.1 -- seconds between two readings of where you are
 local EASTERN_KINGDOMS = 1415 -- (where nothing says where you are)
@@ -37,6 +40,8 @@ local fit, zoom, zoomGoal, anchorX, anchorY, anchorMapX, anchorMapY = 1, 1, 1, 0
 local offsetX, offsetY = 0, 0
 local press -- the press under way on the map
 local tiles, land
+local canvas, ghost -- the map shown and the one just left (drawn once more while the new one comes in)
+local glide -- the glide under way from one map to another
 local followedAt = 0
 
 function ns.AtlasFrame() return window end
@@ -93,13 +98,18 @@ local function Clamp()
 	if drawnTall <= tall then offsetY = (tall - drawnTall) / 2 else offsetY = math.min(0, math.max(tall - drawnTall, offsetY)) end
 end
 
+-- A map's pictures at this scale, their top left this far from the canvas's (pixels of the canvas).
+local function Place(frame, scale, x, y)
+	scale = math.max(scale, 0.001)
+	frame:SetScale(scale)
+	frame:ClearAllPoints()
+	frame:SetPoint("TOPLEFT", ui.clip, "TOPLEFT", x / scale, -y / scale)
+end
+
 -- Everything where the zoom and the pan say.
 local function Apply()
 	Clamp()
-	local scale = Scale()
-	ui.world:SetScale(scale)
-	ui.world:ClearAllPoints()
-	ui.world:SetPoint("TOPLEFT", ui.clip, "TOPLEFT", offsetX / scale, -offsetY / scale)
+	Place(ui.world, Scale(), offsetX, offsetY)
 	ns.AtlasPlacePins()
 end
 
@@ -111,51 +121,165 @@ end
 
 -- The pictures ---------------------------------------------------------------------------------------------------
 
-local function DrawTiles()
-	tiles:ReleaseAll()
-	land:ReleaseAll()
+-- One map's pictures on a layer (the map shown, or the one just left during a glide): its size, nil without any.
+local function DrawArt(on, id)
+	on.tiles:ReleaseAll()
+	on.land:ReleaseAll()
 	-- (the game's own ground under its pictures: they are see-through in places)
-	local groundAtlas = C_Map.GetMapArtBackgroundAtlas and Clean(Safe(C_Map.GetMapArtBackgroundAtlas, map))
-	ui.backdrop:SetShown(groundAtlas ~= nil and U.HasAtlas(groundAtlas))
-	if ui.backdrop:IsShown() then ui.backdrop:SetAtlas(groundAtlas) end
-	local layers = Safe(C_Map.GetMapArtLayers, map)
+	local groundAtlas = C_Map.GetMapArtBackgroundAtlas and Clean(Safe(C_Map.GetMapArtBackgroundAtlas, id))
+	on.backdrop:SetShown(groundAtlas ~= nil and U.HasAtlas(groundAtlas))
+	if on.backdrop:IsShown() then on.backdrop:SetAtlas(groundAtlas) end
+	local layers = Safe(C_Map.GetMapArtLayers, id)
 	local layer = type(layers) == "table" and layers[1]
-	if not layer then return false end
+	if not layer then return nil end
 	local layerWide, layerTall = Clean(layer.layerWidth), Clean(layer.layerHeight)
 	local tileWide, tileTall = Clean(layer.tileWidth), Clean(layer.tileHeight)
-	if not (layerWide and layerTall and tileWide and tileTall) then return false end
-	mapWide, mapTall = layerWide, layerTall
-	ui.world:SetSize(mapWide, mapTall)
-	local files = Safe(C_Map.GetMapArtLayerTextures, map, 1)
+	if not (layerWide and layerTall and tileWide and tileTall) then return nil end
+	on.frame:SetSize(layerWide, layerTall)
+	local files = Safe(C_Map.GetMapArtLayerTextures, id, 1)
 	local columns, rows = math.ceil(layerWide / tileWide), math.ceil(layerTall / tileTall)
 	for row = 1, rows do
 		for column = 1, columns do
 			local file = type(files) == "table" and Clean(files[(row - 1) * columns + column])
 			if file then
-				local tile = tiles:Acquire()
+				local tile = on.tiles:Acquire()
 				tile:SetSize(tileWide, tileTall)
 				tile:ClearAllPoints()
-				tile:SetPoint("TOPLEFT", ui.world, "TOPLEFT", (column - 1) * tileWide, -(row - 1) * tileTall)
+				tile:SetPoint("TOPLEFT", on.frame, "TOPLEFT", (column - 1) * tileWide, -(row - 1) * tileTall)
 				tile:SetTexture(file, nil, nil, "TRILINEAR")
 				tile:Show()
 			end
 		end
 	end
 	-- What you explored, and the land of a continent's zones.
-	local target = { width = mapWide, height = mapTall, Acquire = function()
-		local texture = land:Acquire()
+	local target = { width = layerWide, height = layerTall, Acquire = function()
+		local texture = on.land:Acquire()
 		texture:ClearAllPoints()
 		return texture
 	end }
-	local info = MapInfo(map)
+	local info = MapInfo(id)
 	local kind = info and Clean(info.mapType)
-	if ns.WORLD_PIECES and ns.WORLD_PIECES[map] then
-		ns.DrawLand(target, map, kind, true)
+	if ns.WORLD_PIECES and ns.WORLD_PIECES[id] then
+		ns.DrawLand(target, id, kind, true)
 	else
-		ns.DrawExplored(target, map)
-		if Enum and Enum.UIMapType and kind == Enum.UIMapType.Continent then ns.DrawLand(target, map, kind, false) end
+		ns.DrawExplored(target, id)
+		if Enum and Enum.UIMapType and kind == Enum.UIMapType.Continent then ns.DrawLand(target, id, kind, false) end
 	end
+	return layerWide, layerTall
+end
+
+local function DrawTiles()
+	local wide, tall = DrawArt(canvas, map)
+	if not wide then return false end
+	mapWide, mapTall = wide, tall
 	return true
+end
+
+-- The glide from one map to another ------------------------------------------------------------------------------
+-- Into a zone, the canvas flies to it while its own map comes in over the one around, which fades; back out, the map
+-- around opens all about it. The two maps stay tied all along: each place stays where it was on the screen.
+
+-- Where one map lies on another (0 to 1), nil when the game does not say.
+local function RectOn(id, on)
+	if id == on then return 0, 1, 0, 1 end
+	local x0, x1, y0, y1 = Safe(C_Map.GetMapRectOnMap, id, on)
+	x0, x1, y0, y1 = Clean(x0), Clean(x1), Clean(y0), Clean(y1)
+	if not (x0 and x1 and y0 and y1) or x1 - x0 < 0.001 or y1 - y0 < 0.001 then return nil end
+	return x0, x1, y0, y1
+end
+
+-- Whether a map lies inside another (a zone in its continent, in the world).
+local function Inside(id, around)
+	local at, steps = id, 0
+	while at and at ~= 0 and steps < 12 do
+		if at == around then return true end
+		local info = MapInfo(at)
+		at = info and Clean(info.parentMapID)
+		steps = steps + 1
+	end
+	return false
+end
+
+-- How the map left follows the new one: at the new one's scale s and place x, y, the old one is at scale s * k, its
+-- top left at x + dx * s, y + dy * s. Nil when the two maps have no tie the game can tell.
+local function Tie(old, oldWide, new)
+	local around = Inside(new, old) and old or Inside(old, new) and new or nil
+	if not around then return nil end
+	local nx0, nx1, ny0, ny1 = RectOn(new, around)
+	local ox0, ox1, oy0 = RectOn(old, around)
+	if not (nx0 and ox0) then return nil end
+	-- (the map around them, in pixels of the new map's own pictures)
+	local spanX, spanY = mapWide / (nx1 - nx0), mapTall / (ny1 - ny0)
+	return { k = (ox1 - ox0) * spanX / oldWide, dx = (ox0 - nx0) * spanX, dy = (oy0 - ny0) * spanY }
+end
+
+local function Ease(t, from, to)
+	local v = math.max(0, math.min(1, (t - from) / (to - from)))
+	return v * v * (3 - 2 * v)
+end
+
+-- The glide stopped where it is (another map asked for): the old map put away, everything seen again.
+local function StopGlide()
+	if not glide then return end
+	glide = nil
+	ui.ghost:Hide()
+	ghost.tiles:ReleaseAll()
+	ghost.land:ReleaseAll()
+	ui.world:SetAlpha(1)
+	ui.overlay:SetAlpha(1)
+end
+
+-- The glide at its end at once (a press, a drag, a new size).
+local function EndGlide()
+	local done = glide
+	if not done then return end
+	StopGlide()
+	zoom, zoomGoal = done.zoom, done.zoom
+	offsetX, offsetY = done.x1, done.y1
+	Apply()
+end
+
+local function GlideStep(elapsed)
+	local g = glide
+	g.t = math.min(1, g.t + elapsed / g.time)
+	local e = Ease(g.t, 0, 1)
+	-- (the scale grows or shrinks evenly, the middle of the map travels in a straight line)
+	local scale = g.s0 * (g.s1 / g.s0) ^ e
+	local middleX = g.x0 + mapWide * g.s0 / 2 + (g.x1 + mapWide * g.s1 / 2 - g.x0 - mapWide * g.s0 / 2) * e
+	local middleY = g.y0 + mapTall * g.s0 / 2 + (g.y1 + mapTall * g.s1 / 2 - g.y0 - mapTall * g.s0 / 2) * e
+	offsetX, offsetY = middleX - mapWide * scale / 2, middleY - mapTall * scale / 2
+	zoom = scale / fit
+	Place(ui.world, scale, offsetX, offsetY)
+	if g.tie then Place(ui.ghost, scale * g.tie.k, offsetX + g.tie.dx * scale, offsetY + g.tie.dy * scale) end
+	-- (the new map comes in first, under the old one that fades after it; the pins last, once the maps are still)
+	ui.world:SetAlpha(Ease(g.t, 0, 0.55))
+	ui.ghost:SetAlpha(1 - Ease(g.t, 0.25, 1))
+	ui.overlay:SetAlpha(Ease(g.t, 0.55, 1))
+	ns.AtlasPlacePins()
+	if g.t >= 1 then EndGlide() end
+end
+
+-- The new map is drawn whole and placed: it glides there from where the map left (from) showed it.
+local function StartGlide(from)
+	if not (ui.ghost and from.wide) then return end
+	local s1, x1, y1 = Scale(), offsetX, offsetY
+	if not DrawArt(ghost, from.map) then return end
+	local tie = Tie(from.map, from.wide, map)
+	local s0, x0, y0
+	if tie then
+		-- (the new map starts where the old one shows it)
+		s0 = from.scale / tie.k
+		x0, y0 = from.x - tie.dx * s0, from.y - tie.dy * s0
+	else
+		-- (no tie: the old map stays, the new one grows a little into place as it comes)
+		Place(ui.ghost, from.scale, from.x, from.y)
+		s0 = s1 * 0.94
+		x0, y0 = x1 + mapWide * (s1 - s0) / 2, y1 + mapTall * (s1 - s0) / 2
+	end
+	glide = { t = 0, time = tie and GLIDE_TIME or FADE_TIME, tie = tie, zoom = zoom, s0 = s0, x0 = x0, y0 = y0, s1 = s1, x1 = x1, y1 = y1 }
+	ui.ghost:SetAlpha(1)
+	ui.ghost:Show()
+	GlideStep(0)
 end
 
 -- Zoom and pan -------------------------------------------------------------------------------------------------
@@ -169,6 +293,7 @@ end
 
 -- One notch in or out, toward what is under the mouse.
 local function Notch(direction, cx, cy)
+	EndGlide()
 	local index = 1
 	for at, value in ipairs(ZOOMS) do
 		if value <= zoomGoal + 0.01 then index = at end
@@ -180,12 +305,14 @@ ns.AtlasNotch = Notch
 
 -- The whole map again: always one click away; already whole, the map around it.
 function ns.AtlasReset()
+	EndGlide()
 	if zoomGoal <= ZOOMS[1] then return ns.AtlasUp() end
 	ZoomToward(ZOOMS[1], ui.clip:GetWidth() / 2, ui.clip:GetHeight() / 2)
 end
 
 -- A place brought to the middle, at this zoom or closer.
 function ns.AtlasFocus(x, y, least)
+	EndGlide()
 	if least and zoomGoal < least then zoomGoal = least end
 	zoom = zoomGoal
 	offsetX = ui.clip:GetWidth() / 2 - x * mapWide * Scale()
@@ -210,9 +337,14 @@ end
 
 -- The map shown ---------------------------------------------------------------------------------------------------
 
-function ns.AtlasSetMap(id)
+-- smooth: glides there from the map shown (a click on a zone, back out, the wheel), else shown at once.
+function ns.AtlasSetMap(id, smooth)
 	if not id or not MapInfo(id) then return false end
 	local before = map
+	-- (where the map left lies on the canvas now, even halfway through a glide: the next one starts from there)
+	local from = smooth and before and window and window:IsShown() and mapWide
+		and { map = before, wide = mapWide, scale = Scale(), x = offsetX, y = offsetY } or nil
+	StopGlide()
 	map = id
 	while not DrawTiles() do
 		-- (a place with no picture of its own, a dungeon's inside: the map around it)
@@ -231,6 +363,7 @@ function ns.AtlasSetMap(id)
 	offsetX, offsetY = 0, 0
 	Apply()
 	ns.AtlasMapChanged()
+	if from and map ~= before then StartGlide(from) end
 	return true
 end
 
@@ -238,7 +371,29 @@ end
 function ns.AtlasUp()
 	local info = MapInfo(map)
 	local parent = info and Clean(info.parentMapID)
-	if parent and parent ~= 0 and MapInfo(parent) then ns.AtlasSetMap(parent) end
+	if parent and parent ~= 0 and MapInfo(parent) then ns.AtlasSetMap(parent, true) end
+end
+
+-- The wheel, as on one endless map: out of a map seen whole, the map around it; in over a zone that would nearly fill
+-- the canvas (or at the closest zoom), into that zone. A glide under way takes no more turns of the wheel.
+local function Wheel(direction, cx, cy)
+	if glide then return end
+	if direction < 0 and zoomGoal <= ZOOMS[1] and zoom <= ZOOMS[1] + 0.01 then return ns.AtlasUp() end
+	if direction > 0 and cx and mapWide then
+		local scale = Scale()
+		local child = ns.AtlasChildAt((cx - offsetX) / (mapWide * scale), (cy - offsetY) / (mapTall * scale))
+		if child then
+			local index = 1
+			for at, value in ipairs(ZOOMS) do
+				if value <= zoomGoal + 0.01 then index = at end
+			end
+			local closer = fit * ZOOMS[math.min(#ZOOMS, index + 1)]
+			local x0, x1, y0, y1 = RectOn(child, map)
+			local fill = x0 and math.max((x1 - x0) * mapWide * closer / ui.clip:GetWidth(), (y1 - y0) * mapTall * closer / ui.clip:GetHeight()) or 0
+			if (fill >= DIVE_FILL or index >= #ZOOMS) and ns.AtlasSetMap(child, true) then return end
+		end
+	end
+	Notch(direction, cx, cy)
 end
 
 -- The map where you are (the zone, else what is around it).
@@ -249,6 +404,7 @@ end
 
 local function Relayout()
 	if not (ui and map) then return end
+	EndGlide()
 	local walking = Db().walk and true or false
 	ui.side:SetShown(not walking)
 	ui.card:SetShown(not walking)
@@ -283,6 +439,8 @@ ns.AtlasChildAt = ChildAt
 
 local function PressDown(_, button)
 	if button ~= "LeftButton" and button ~= "RightButton" then return end
+	-- (a press during a glide: the map where it was going, and the press works there)
+	EndGlide()
 	local cx, cy = ns.AtlasCursor()
 	press = { button = button, cx = cx, cy = cy, ox = offsetX, oy = offsetY }
 end
@@ -473,12 +631,12 @@ end
 
 local function PadWheel(delta)
 	if not padOn then return false end
-	Notch(delta > 0 and 1 or -1, padX, padY)
+	Wheel(delta > 0 and 1 or -1, padX, padY)
 	return true
 end
 
 local function Tick(_, elapsed)
-	Animate(elapsed)
+	if glide then GlideStep(elapsed) else Animate(elapsed) end
 	PressMove()
 	PadMove(elapsed)
 	ns.AtlasZonesUpdate(elapsed)
@@ -524,11 +682,21 @@ local function Build(self)
 	ui.backdrop:SetAllPoints()
 	tiles = CreateTexturePool(ui.world, "BACKGROUND", 0)
 	land = CreateTexturePool(ui.world, "BORDER", 0)
+	canvas = { frame = ui.world, tiles = tiles, land = land, backdrop = ui.backdrop }
+	-- (the map just left, over the new one while it fades, under the pins)
+	ui.ghost = CreateFrame("Frame", nil, clip)
+	ui.ghost:SetSize(1, 1)
+	ui.ghost:SetFrameLevel(ui.overlay:GetFrameLevel() - 1)
+	ui.ghost:Hide()
+	local ghostGround = ui.ghost:CreateTexture(nil, "BACKGROUND", nil, -7)
+	ghostGround:SetAllPoints()
+	ghost = { frame = ui.ghost, tiles = CreateTexturePool(ui.ghost, "BACKGROUND", 0), land = CreateTexturePool(ui.ghost, "BORDER", 0),
+		backdrop = ghostGround }
 	clip:SetScript("OnMouseDown", PressDown)
 	clip:SetScript("OnMouseUp", PressUp)
 	clip:SetScript("OnMouseWheel", function(_, delta)
 		local cx, cy = ns.AtlasCursor()
-		Notch(delta > 0 and 1 or -1, cx, cy)
+		Wheel(delta > 0 and 1 or -1, cx, cy)
 	end)
 	clip:SetScript("OnEnter", function() ui.overCanvas = true end)
 	clip:SetScript("OnLeave", function() ui.overCanvas = false end)
@@ -545,6 +713,7 @@ local function Build(self)
 		local bestiary = _G.WandererBestiary
 		if type(bestiary) == "table" and bestiary.Hide then bestiary.Hide(window) end
 		press = nil
+		EndGlide()
 		PadLeave()
 		Db().map = map
 	end)
