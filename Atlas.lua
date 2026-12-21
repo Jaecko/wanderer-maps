@@ -201,16 +201,18 @@ local function Inside(id, around)
 end
 
 -- How the map left follows the new one: at the new one's scale s and place x, y, the old one is at scale s * k, its
--- top left at x + dx * s, y + dy * s. Nil when the two maps have no tie the game can tell.
-local function Tie(old, oldWide, new)
+-- top left at x + dx * s, y + dy * s. Nil when the two maps have no tie the game can tell. (A map's pictures are not
+-- always as tall for their width as its place on the other: the old one is then centred on its place, the gap halved.)
+local function Tie(old, oldWide, oldTall, new)
 	local around = Inside(new, old) and old or Inside(old, new) and new or nil
 	if not around then return nil end
 	local nx0, nx1, ny0, ny1 = RectOn(new, around)
-	local ox0, ox1, oy0 = RectOn(old, around)
+	local ox0, ox1, oy0, oy1 = RectOn(old, around)
 	if not (nx0 and ox0) then return nil end
 	-- (the map around them, in pixels of the new map's own pictures)
 	local spanX, spanY = mapWide / (nx1 - nx0), mapTall / (ny1 - ny0)
-	return { k = (ox1 - ox0) * spanX / oldWide, dx = (ox0 - nx0) * spanX, dy = (oy0 - ny0) * spanY }
+	local k = (ox1 - ox0) * spanX / oldWide
+	return { k = k, dx = (ox0 - nx0) * spanX, dy = ((oy0 + oy1) / 2 - ny0) * spanY - oldTall * k / 2 }
 end
 
 local function Ease(t, from, to)
@@ -241,13 +243,15 @@ end
 
 local function GlideStep(elapsed)
 	local g = glide
-	g.t = math.min(1, g.t + elapsed / g.time)
+	-- (a frame that took long, the drawing of the maps at the start: the glide does not jump ahead for it)
+	g.t = math.min(1, g.t + math.min(elapsed, 1 / 30) / g.time)
 	local e = Ease(g.t, 0, 1)
-	-- (the scale grows or shrinks evenly, the middle of the map travels in a straight line)
+	-- (the scale grows or shrinks evenly, the place looked at (the zone) travels in a straight line: it never swings)
 	local scale = g.s0 * (g.s1 / g.s0) ^ e
-	local middleX = g.x0 + mapWide * g.s0 / 2 + (g.x1 + mapWide * g.s1 / 2 - g.x0 - mapWide * g.s0 / 2) * e
-	local middleY = g.y0 + mapTall * g.s0 / 2 + (g.y1 + mapTall * g.s1 / 2 - g.y0 - mapTall * g.s0 / 2) * e
-	offsetX, offsetY = middleX - mapWide * scale / 2, middleY - mapTall * scale / 2
+	local fx, fy = g.fx * mapWide, g.fy * mapTall
+	local lookX = g.x0 + fx * g.s0 + (g.x1 + fx * g.s1 - g.x0 - fx * g.s0) * e
+	local lookY = g.y0 + fy * g.s0 + (g.y1 + fy * g.s1 - g.y0 - fy * g.s0) * e
+	offsetX, offsetY = lookX - fx * scale, lookY - fy * scale
 	zoom = scale / fit
 	Place(ui.world, scale, offsetX, offsetY)
 	if g.tie then Place(ui.ghost, scale * g.tie.k, offsetX + g.tie.dx * scale, offsetY + g.tie.dy * scale) end
@@ -264,7 +268,7 @@ local function StartGlide(from)
 	if not (ui.ghost and from.wide) then return end
 	local s1, x1, y1 = Scale(), offsetX, offsetY
 	if not DrawArt(ghost, from.map) then return end
-	local tie = Tie(from.map, from.wide, map)
+	local tie = Tie(from.map, from.wide, from.tall, map)
 	local s0, x0, y0
 	if tie then
 		-- (the new map starts where the old one shows it)
@@ -276,7 +280,14 @@ local function StartGlide(from)
 		s0 = s1 * 0.94
 		x0, y0 = x1 + mapWide * (s1 - s0) / 2, y1 + mapTall * (s1 - s0) / 2
 	end
-	glide = { t = 0, time = tie and GLIDE_TIME or FADE_TIME, tie = tie, zoom = zoom, s0 = s0, x0 = x0, y0 = y0, s1 = s1, x1 = x1, y1 = y1 }
+	-- The place looked at, on the new map: the zone left when going out (smaller than the new map), else the new map's middle.
+	local fx, fy = 0.5, 0.5
+	if tie and tie.k < 1 then
+		fx = (tie.dx + from.wide * tie.k / 2) / mapWide
+		fy = (tie.dy + from.tall * tie.k / 2) / mapTall
+	end
+	glide = { t = 0, time = tie and GLIDE_TIME or FADE_TIME, tie = tie, zoom = zoom, s0 = s0, x0 = x0, y0 = y0, s1 = s1, x1 = x1, y1 = y1,
+		fx = fx, fy = fy }
 	ui.ghost:SetAlpha(1)
 	ui.ghost:Show()
 	GlideStep(0)
@@ -338,12 +349,14 @@ end
 -- The map shown ---------------------------------------------------------------------------------------------------
 
 -- smooth: glides there from the map shown (a click on a zone, back out, the wheel), else shown at once.
-function ns.AtlasSetMap(id, smooth)
+-- cx, cy (out to the map around, by the wheel): that map one notch out of the one left, not whole, what is under the
+-- mouse kept under it.
+function ns.AtlasSetMap(id, smooth, cx, cy)
 	if not id or not MapInfo(id) then return false end
 	local before = map
 	-- (where the map left lies on the canvas now, even halfway through a glide: the next one starts from there)
 	local from = smooth and before and window and window:IsShown() and mapWide
-		and { map = before, wide = mapWide, scale = Scale(), x = offsetX, y = offsetY } or nil
+		and { map = before, wide = mapWide, tall = mapTall, scale = Scale(), x = offsetX, y = offsetY } or nil
 	StopGlide()
 	map = id
 	while not DrawTiles() do
@@ -361,24 +374,42 @@ function ns.AtlasSetMap(id, smooth)
 	FitToCanvas()
 	zoom, zoomGoal = ZOOMS[1], ZOOMS[1]
 	offsetX, offsetY = 0, 0
+	local x0, x1, y0, y1
+	if from and cx and Inside(before, map) then x0, x1, y0, y1 = RectOn(before, map) end
+	if x0 then
+		-- (the map left, a notch smaller than it was on the screen: the closest notch of this map that shows it so, or less)
+		local wanted = from.scale * from.wide / (ZOOMS[2] / ZOOMS[1]) / ((x1 - x0) * mapWide * fit)
+		for _, value in ipairs(ZOOMS) do
+			if value <= wanted + 0.001 then zoom = value end
+		end
+		zoomGoal = zoom
+		-- (the place under the mouse on the map left, on this one)
+		local u = math.max(0, math.min(1, (cx - from.x) / (from.wide * from.scale)))
+		local v = math.max(0, math.min(1, (cy - from.y) / (from.tall * from.scale)))
+		offsetX = cx - (x0 + u * (x1 - x0)) * mapWide * Scale()
+		offsetY = cy - (y0 + v * (y1 - y0)) * mapTall * Scale()
+	end
 	Apply()
 	ns.AtlasMapChanged()
 	if from and map ~= before then StartGlide(from) end
 	return true
 end
 
--- Up to the map around this one (a continent, the world).
-function ns.AtlasUp()
+-- Up to the map around this one (a continent, the world); by the wheel (cx, cy), a notch out only.
+function ns.AtlasUp(cx, cy)
 	local info = MapInfo(map)
 	local parent = info and Clean(info.parentMapID)
-	if parent and parent ~= 0 and MapInfo(parent) then ns.AtlasSetMap(parent, true) end
+	if parent and parent ~= 0 and MapInfo(parent) then ns.AtlasSetMap(parent, true, cx, cy) end
 end
 
 -- The wheel, as on one endless map: out of a map seen whole, the map around it; in over a zone that would nearly fill
 -- the canvas (or at the closest zoom), into that zone. A glide under way takes no more turns of the wheel.
 local function Wheel(direction, cx, cy)
 	if glide then return end
-	if direction < 0 and zoomGoal <= ZOOMS[1] and zoom <= ZOOMS[1] + 0.01 then return ns.AtlasUp() end
+	if direction < 0 and zoomGoal <= ZOOMS[1] and zoom <= ZOOMS[1] + 0.01 then
+		if not cx then cx, cy = ui.clip:GetWidth() / 2, ui.clip:GetHeight() / 2 end
+		return ns.AtlasUp(cx, cy)
+	end
 	if direction > 0 and cx and mapWide then
 		local scale = Scale()
 		local child = ns.AtlasChildAt((cx - offsetX) / (mapWide * scale), (cy - offsetY) / (mapTall * scale))
@@ -639,7 +670,8 @@ local function Tick(_, elapsed)
 	if glide then GlideStep(elapsed) else Animate(elapsed) end
 	PressMove()
 	PadMove(elapsed)
-	ns.AtlasZonesUpdate(elapsed)
+	-- (the quests' zones are worked out once the glide is over: every frame of it goes to the maps)
+	if not glide then ns.AtlasZonesUpdate(elapsed) end
 	followedAt = followedAt + elapsed
 	if followedAt >= FOLLOW_EVERY then
 		followedAt = 0
