@@ -555,6 +555,14 @@ function ns.Init()
 			ns.AtlasHabitat(id, title, parts)
 			return true
 		end,
+		-- (Wanderer Adventures: a dungeon's floors on the atlas, by its instance's number; whether there are any)
+		HasPlan = function(instance) return AtlasOn() and ns.Underground.FirstFloor(instance) ~= nil end,
+		ShowPlan = function(instance)
+			local floor = AtlasOn() and ns.Underground.FirstFloor(instance)
+			if not floor then return false end
+			ns.AtlasShow(floor)
+			return true
+		end,
 		-- (Wanderer Quests' list: a quest of your log opened on the atlas; false when the atlas is off)
 		ShowQuest = function(id, title)
 			if not AtlasOn() then return false end

@@ -31,6 +31,12 @@ function UG.Ours(id) return type(id) == "number" and (floorsOf[id] ~= nil or DAT
 function UG.IsDungeon(id) return floorsOf[id] ~= nil end
 function UG.IsCave(id) return DATA.caves[id] ~= nil end
 
+-- A dungeon's first floor, by its instance's number (nil: no map of it).
+function UG.FirstFloor(instance)
+	local dungeon = DATA.dungeons[instance]
+	return dungeon and dungeon.floors[1] and dungeon.floors[1].id or nil
+end
+
 -- The place's name and the floor's (nil on a place with one floor), in the client's language.
 function UG.Names(id)
 	local names = DATA.names[id]
