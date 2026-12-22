@@ -12,15 +12,16 @@ local Skin = W and W.Skin
 
 local MAX_NOTES, MAX_STEPS = 200, 40
 
--- This character's settings of Wanderer Maps (nil: Wanderer has none for it yet).
-function ns.Settings() return W and W.Settings and W.Settings("maps") or nil end
+-- This character's settings of Wanderer Maps (nil: Wanderer has none for it yet), whether it is on, and "it is off" said.
+local kit = W and W.ExtensionKit and W.ExtensionKit("maps", L) or {}
+ns.Settings, ns.SayOff = kit.Settings, kit.SayOff
+function ns.On()
+	local settings = ns.Settings()
+	return settings and settings.enabled and true or false
+end
 
 -- Tooltips ---------------------------------------------------------------------------------------------------
--- A tooltip in the kit's lines ({ title (gold), { words, r, g, b } or words, ... }) for a frame not ours to hook
--- (a map pin, a row whose side changes): the kit's own.
-function ns.ShowTip(owner, lines, anchor) return Skin.ShowTip(owner, lines, anchor) end
-function ns.HideTip(owner) return Skin.HideTip(owner) end
--- A tooltip line in one of the kit's colors (text, soft, blue: a hint).
+-- A tooltip line (Skin.ShowTip's) in one of the kit's colors (text, soft, blue: a hint).
 function ns.TipLine(words, role)
 	local c = Skin.COLORS[role] or Skin.COLORS.text
 	return { words, c[1], c[2], c[3] }
@@ -56,9 +57,9 @@ function ns.DB()
 	if type(db.route.legs) ~= "table" then db.route.legs = nil end
 	db.route.leg = math.max(1, math.floor(tonumber(db.route.leg) or 1))
 	if type(db.route.planned) ~= "string" then db.route.planned = nil end
-	db.hiddenSigns = type(db.hiddenSigns) == "table" and db.hiddenSigns or {}
+	U.Sub(db, "hiddenSigns")
 	db.notesHidden = db.notesHidden == true or nil
-	db.kept = type(db.kept) == "table" and db.kept or {}
+	U.Sub(db, "kept")
 	if db.noteSort ~= "used" then db.noteSort = nil end
 	checked = db
 	return db
@@ -96,14 +97,6 @@ function ns.DotSpaces(pixels, yardsPerPixel)
 	return math.max(1, math.min(DOTS_MOST - 1, math.floor(pixels / gap + 0.5)))
 end
 
--- A time as a clock says it: "2:14", "1:02:30" past an hour.
-function ns.Clock(seconds)
-	seconds = math.max(0, math.floor((tonumber(seconds) or 0) + 0.5))
-	local hours, minutes = math.floor(seconds / 3600), math.floor(seconds / 60) % 60
-	if hours > 0 then return ("%d:%02d:%02d"):format(hours, minutes, seconds % 60) end
-	return ("%d:%02d"):format(minutes, seconds % 60)
-end
-
 -- A pin's icon: the game's map pin (gold: the one followed, or a step on the world map), else the quest
 -- arrow. Set only when it changes (the minimap's pins are looked at ten times a second).
 local ATLAS = { plain = "Waypoint-MapPin-Untracked", gold = "Waypoint-MapPin-Tracked" }
@@ -137,10 +130,7 @@ ns.NOTE_ICONS = {
 	{ key = "question", file = "Interface\\Icons\\INV_Misc_QuestionMark", crop = true, word = "ICON_QUESTION" },
 }
 local iconOf = {}
-for index, icon in ipairs(ns.NOTE_ICONS) do
-	icon.index = index
-	iconOf[icon.key] = icon
-end
+for _, icon in ipairs(ns.NOTE_ICONS) do iconOf[icon.key] = icon end
 function ns.NoteIconSpec(key) return iconOf[key] or ns.NOTE_ICONS[1] end
 
 -- A sign's file: the meeting flag of your side.
@@ -647,29 +637,31 @@ function ns.ClearAsked()
 	if steps > 1 then Skin.Ask(L.ROUTE_CLEAR_ASK:format(steps), ns.ClearRoute) else ns.ClearRoute() end
 end
 
--- A tour: the places ordered from where you stand, each the nearest from the last, as the route. The count made.
+-- A tour: the places ordered from where you stand, each the nearest from the last, as the route. The count made, and
+-- how many places were left out (a route holds MAX_STEPS; said).
 -- opts: ordered (the places are already in the order to follow), ask (the question when a route is let go, with its
 -- step count), made (the words said once made, with the count).
 function ns.RouteFrom(places, opts)
 	if type(places) ~= "table" then return 0 end
 	opts = type(opts) == "table" and opts or {}
+	local left = {}
+	for _, place in ipairs(places) do
+		local wx, wy, instance
+		if Placed(place) then wx, wy, instance = ns.WorldOf(tonumber(place.map), tonumber(place.x), tonumber(place.y)) end
+		if wx then left[#left + 1] = { place = place, wx = wx, wy = wy, instance = instance } end
+	end
+	if not left[1] then return 0 end
 	local steps = #ns.Route().steps
 	-- (a single step that is not a tour's own is a route too)
 	if (steps > 1 or (steps == 1 and not ns.Route().steps[1].gather)) and not ns.routeAsked then
 		-- (a route of several steps is not thrown away without a word; the tour made once agreed)
-		Skin.Ask((opts.ask or L.ROUTE_REPLACE):format(steps), function()
+		Skin.Ask((opts.ask or L.ROUTE_REPLACE_ALL):format(steps), function()
 			ns.routeAsked = true
 			ns.RouteFrom(places, opts)
 			ns.routeAsked = nil
 		end)
 		return -1
 	end
-	local left = {}
-	for _, place in ipairs(places) do
-		local wx, wy, instance = ns.WorldOf(place.map, place.x, place.y)
-		if wx then left[#left + 1] = { place = place, wx = wx, wy = wy, instance = instance } end
-	end
-	if not left[1] then return 0 end
 	local route = ns.Route()
 	route.steps, route.current, route.legs, route.planned = {}, 1, nil, nil
 	local px, py, here = ns.Here()
@@ -689,8 +681,9 @@ function ns.RouteFrom(places, opts)
 	end
 	ns.PlanLegs()
 	ns.Changed()
-	W.Print((opts.made or L.ROUTE_MADE):format(#route.steps))
-	return #route.steps
+	if left[1] then W.Print(L.ROUTE_MADE_PART:format(#route.steps, #left, MAX_STEPS))
+	else W.Print((opts.made or L.ROUTE_MADE):format(#route.steps)) end
+	return #route.steps, #left
 end
 
 -- Routes kept -----------------------------------------------------------------------------------------------
@@ -711,12 +704,7 @@ end
 -- (cut by letters, as the box counts them: never inside an accented one)
 local function Trim(name)
 	name = type(name) == "string" and name:gsub("^%s+", ""):gsub("%s+$", "") or ""
-	local letters = 0
-	for at in name:gmatch("()[^\128-\191]") do
-		letters = letters + 1
-		if letters > NAME_LETTERS then return (name:sub(1, at - 1):gsub("%s+$", "")) end
-	end
-	return name
+	return (U.Short(name, NAME_LETTERS, ""):gsub("%s+$", ""))
 end
 
 -- The route followed kept under a name (the same name: kept again in its place). The one kept, or nil and why:
@@ -807,4 +795,13 @@ function ns.Changed(...)
 	-- (a count of changes: what is worked out from the route is kept until the next one)
 	ns.version = (ns.version or 0) + 1
 	if changed then changed.Fire(...) end
+end
+
+-- Wanderer Quests' sheet of a quest, when it is there and turned on.
+function ns.CanOpenQuest()
+	local quests = _G.WandererQuests
+	return type(quests) == "table" and type(quests.Reveal) == "function" and (type(quests.IsOn) ~= "function" or quests.IsOn() == true)
+end
+function ns.OpenQuest(id)
+	if id and ns.CanOpenQuest() then _G.WandererQuests.Reveal(id) end
 end

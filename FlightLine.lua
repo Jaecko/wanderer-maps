@@ -34,7 +34,7 @@ local GLIDE = 3 -- your dot catches up with its place (share of the gap a second
 local WIDTH, HEIGHT, SIDE = 320, 60, 8 -- (the least width; the line takes SHARE of the screen's)
 local SHARE = 0.9
 local LINE_Y = 14 -- (from the foot)
-local LABEL_UP, LABEL_ROW, LABEL_GAP, LABEL_MOST = 8, 16, 12, 220 -- a name over its dot, a second row, room between two, its widest
+local LABEL_UP, LABEL_ROW, LABEL_GAP, LABEL_MOST = 8, 16, 12, 220 -- a name over its dot, from a row to the next, room between two, its widest
 local DOT_END, DOT_STOP, DOT_YOU = 9, 7, 12
 
 local bar, driver
@@ -43,17 +43,12 @@ local flight -- the flight under way (see Board)
 local since = 0
 
 local function Shown()
-	local settings = ns.Settings()
-	return settings and settings.enabled and settings.flightLine and true or false
+	return ns.On() and ns.Settings().flightLine and true or false
 end
 
 -- Times learned --------------------------------------------------------------------------------------------
 
-local function Times()
-	local data = ns.Data()
-	data.flightTimes = type(data.flightTimes) == "table" and data.flightTimes or {}
-	return data.flightTimes
-end
+local function Times() return U.Sub(ns.Data(), "flightTimes") end
 
 -- A stretch's key: from one flight node to the next (each way its own: the paths differ).
 function ns.HopKey(from, to)
@@ -369,8 +364,7 @@ local function Dot(size, layer)
 end
 
 local function Paint(dot, passed)
-	local c = passed and (rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).gold or (rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).muted
-	dot:SetVertexColor(c[1], c[2], c[3])
+	dot:SetVertexColor(Skin.ScreenRGB(passed and "gold" or "muted"))
 end
 
 local function Span() return math.max(1, (bar:GetWidth() or WIDTH) - SIDE * 2) end
@@ -387,13 +381,14 @@ end
 local function Label(self, index, count, x, name)
 	local label = self.labels[index]
 	if not label then
-		label = (rawget(Skin, "ScreenText") or Skin.Text)(self, "GameTooltipText", "text")
+		label = Skin.ScreenText(self, "GameTooltipText", "text")
 		if label.SetWordWrap then label:SetWordWrap(false) end
 		self.labels[index] = label
 	end
 	label:SetWidth(0)
 	label:SetText(name)
-	local width = math.min(LABEL_MOST, U.Measure(label, "GetStringWidth", 60))
+	-- (as wide as the words have grown)
+	local width = math.min(LABEL_MOST * math.max(1, Skin.TextScale()), U.Measure(label, "GetStringWidth", 60))
 	label:SetWidth(width)
 	local left = x - width / 2
 	if index == 1 then left = x - DOT_END / 2 elseif index == count then left = x + DOT_END / 2 - width end
@@ -401,13 +396,13 @@ local function Label(self, index, count, x, name)
 end
 
 -- The line laid for the flight: as wide as the screen allows, a dot and a name for each stop where it falls (a
--- name that would run into the one before it goes up a row).
+-- name that would run into another goes up a row, as many as it takes: no name over another, none cut).
 local function Lay(self)
 	if not flight then return end
 	local stops, plan = flight.stops, flight.plan
 	self:SetWidth(math.max(WIDTH, (UIParent:GetWidth() or 0) * SHARE / math.max(0.01, self:GetScale() or 1)))
 	self.dots, self.labels = self.dots or {}, self.labels or {}
-	local lastEnd = -math.huge
+	local ends = {} -- where the last name of each row ends
 	for index, stop in ipairs(stops) do
 		local x = X(plan.at[index])
 		local size = (index == 1 or index == #stops) and DOT_END or DOT_STOP
@@ -420,10 +415,11 @@ local function Lay(self)
 		local label, left, width = Label(self, index, #stops, x, stop.name or "?")
 		-- (a stop close to an end: its name kept within the line, never off the screen)
 		left = math.max(0, math.min(left, (self:GetWidth() or WIDTH) - width))
-		local up = left < lastEnd + LABEL_GAP
-		if not up then lastEnd = left + width end
+		local row = 1
+		while ends[row] and left < ends[row] + LABEL_GAP do row = row + 1 end
+		ends[row] = left + width
 		label:ClearAllPoints()
-		label:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", left, LINE_Y + LABEL_UP + (up and LABEL_ROW or 0))
+		label:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", left, LINE_Y + LABEL_UP + (row - 1) * LABEL_ROW * math.max(1, Skin.TextScale()))
 		label:Show()
 	end
 	for index = #stops + 1, #self.dots do self.dots[index]:Hide() end
@@ -470,7 +466,7 @@ local function Draw(self)
 			local passed = flight.plan.at[index] <= flight.shown + 0.001
 			Paint(dot, passed)
 			local label = self.labels[index]
-			if label then label:SetTextColor((rawget(Skin, "ScreenRGB") or Skin.RGB)(passed and "gold" or "text")) end
+			if label then label:SetTextColor(Skin.ScreenRGB(passed and "gold" or "text")) end
 		end
 	end
 end
@@ -481,17 +477,14 @@ local function Create()
 	bar = CreateFrame("Frame", "WandererMapsFlight", UIParent)
 	bar:SetFrameStrata("MEDIUM")
 	if bar.SetIgnoreParentAlpha then bar:SetIgnoreParentAlpha(true) end
-	bar.padSkip = true
 	bar:Hide()
 	bar:SetSize(WIDTH, HEIGHT)
 	bar:SetClampedToScreen(true)
 	-- (never under the mouse: over it, the faded interface would come back and the line go)
 	bar:EnableMouse(false)
-	if W.Placeable then
-		W.Placeable({ key = "mapsFlightLine", label = function() return L.FLIGHT_LINE_PLACE end, frame = bar,
-			scale = function() return Skin.Scale() end, default = { "BOTTOM", "BOTTOM", 0, 70 }, enabled = Shown })
-	end
-	if not (W.PlaceApply and W.PlaceApply("mapsFlightLine", bar)) then bar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 70) end
+	W.Placeable({ key = "mapsFlightLine", label = function() return L.FLIGHT_LINE_PLACE end, frame = bar,
+		scale = function() return Skin.Scale() end, default = { "BOTTOM", "BOTTOM", 0, 70 }, enabled = Shown })
+	W.PlaceApply("mapsFlightLine", bar)
 	-- The line: thin, the part flown brighter.
 	bar.line = bar:CreateTexture(nil, "BORDER")
 	bar.line:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.35)
@@ -572,8 +565,7 @@ end
 
 -- Chosen at the flight master: the way read now, while its map is open.
 local function OnTakeTaxi(slot)
-	local settings = ns.Settings()
-	if not (settings and settings.enabled) then return end
+	if not ns.On() then return end
 	local stops = ns.ReadFlight(slot)
 	if #stops < 2 then return end
 	pending = { stops = stops, at = GetTime() }
@@ -602,16 +594,13 @@ local function AddMapTime(slot)
 	local stops = ns.ReadFlight(slot)
 	if #stops < 2 then return end
 	local plan = ns.FlightPlan(stops)
-	local c = (rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).text
-	GameTooltip:AddLine(L.FLIGHT_TIME:format((plan.guessed and "~" or "") .. ns.Clock(plan.total)), c[1], c[2], c[3])
+	GameTooltip:AddLine(L.FLIGHT_TIME:format((plan.guessed and "~" or "") .. U.Clock(plan.total + 0.5)), Skin.ScreenRGB("text"))
 	U.ShowTooltipAgain(GameTooltip)
 end
 
-local mapHooked = false
 local function HookFlightMap()
 	local mixin = _G.FlightMap_FlightPointPinMixin
-	if mapHooked or not (mixin and mixin.OnMouseEnter) then return end
-	mapHooked = true
+	if not (mixin and mixin.OnMouseEnter) then return end
 	hooksecurefunc(mixin, "OnMouseEnter", function(pin)
 		local data = type(pin) == "table" and pin.taxiNodeData
 		if type(data) == "table" then AddMapTime(Clean(data.slotIndex)) end
@@ -640,18 +629,13 @@ function ns.InitFlightLine()
 			if type(button) == "table" and button.GetID then AddMapTime(Clean(Safe(button.GetID, button))) end
 		end)
 	end
-	HookFlightMap()
+	W.WhenLoaded("Blizzard_FlightMap", HookFlightMap)
 	local events = CreateFrame("Frame")
-	-- (the flight map loaded later: heard until it is hooked, then no more)
-	for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_CONTROL_LOST", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED",
-		not mapHooked and "ADDON_LOADED" or nil }) do
+	for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_CONTROL_LOST", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do
 		pcall(events.RegisterEvent, events, event)
 	end
-	events:SetScript("OnEvent", function(self, event, name)
-		if event == "ADDON_LOADED" then
-			if name == "Blizzard_FlightMap" then HookFlightMap() end
-			if mapHooked then self:UnregisterEvent("ADDON_LOADED") end
-		elseif event == "PLAYER_ENTERING_WORLD" then
+	events:SetScript("OnEvent", function(_, event)
+		if event == "PLAYER_ENTERING_WORLD" then
 			Resume()
 		elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
 			Refit(true)

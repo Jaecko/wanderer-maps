@@ -9,7 +9,7 @@ local W = Wanderer
 local U = W and W.Util
 local Safe, Clean = U and U.Safe, U and U.Clean
 
-local ROWS_MOST = 4 -- companions offered on the arrow's card (a raid: the map's marks reach the others)
+local ROWS_MOST = 4 -- companions offered on the arrow's card (a raid: the others said, their marks one click away)
 
 local following -- { guid, name }
 local cached -- the unit he was last found on (units shift when the group changes: checked by guid)
@@ -42,8 +42,7 @@ function ns.MemberPlace(unit)
 			x, y = Clean(x), Clean(y)
 			if x and y and not (x == 0 and y == 0) then return map, x, y end
 		end
-		local info = C_Map.GetMapInfo and Safe(C_Map.GetMapInfo, map)
-		map = type(info) == "table" and Clean(info.parentMapID) or nil
+		map = select(2, U.MapKind(map))
 	end
 	return nil
 end
@@ -91,10 +90,13 @@ function ns.FollowRows(only)
 	end
 	for _, unit in ipairs(only and { only } or ns.GroupUnits()) do
 		local name = Clean(Safe(UnitName, unit))
-		if name and count < ROWS_MOST and not (following and Guid(unit) == following.guid) then
+		if name and not (following and Guid(unit) == following.guid) then
 			count = count + 1
-			rows[#rows + 1] = Row(L.FOLLOW:format(name), function() ns.FollowStart(unit) end)
+			if count <= ROWS_MOST then rows[#rows + 1] = Row(L.FOLLOW:format(name), function() ns.FollowStart(unit) end) end
 		end
+	end
+	if count > ROWS_MOST then
+		rows[#rows + 1] = Row(L.FOLLOW_MORE:format(count - ROWS_MOST), function() ns.AtlasShow() end)
 	end
 	return rows
 end

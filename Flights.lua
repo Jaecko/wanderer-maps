@@ -14,7 +14,6 @@ local Safe, Clean = U and U.Safe, U and U.Clean
 local NEAR = 150 -- yards: a flight master this near is told even from another zone
 local LOOK_EVERY = 5 -- seconds between two looks around, while the option is on
 local YOUNG = 10 -- a character of this level or less who never opened a flight map knows none yet
-local MICRO = (Enum and Enum.UIMapType and Enum.UIMapType.Micro) or 5
 ns.FLIGHT_ICON = "Interface\\Icons\\Ability_Mount_Gryphon_01"
 
 -- { node id, continent, x, y (the world's, as the game's tables count them), side (nil: both) }
@@ -96,9 +95,8 @@ local places = {} -- node id -> its place on its zone's map ({ map, x, y }), or 
 -- The zone a map belongs to (a part of a city or a cave: the zone around it).
 local function ZoneOf(map)
 	for _ = 1, 4 do
-		local info = map and Safe(C_Map.GetMapInfo, map)
-		local kind, parent = type(info) == "table" and Clean(info.mapType), type(info) == "table" and Clean(info.parentMapID)
-		if not (kind and kind >= MICRO and parent and parent > 0) then return map end
+		local kind, parent = U.MapKind(map)
+		if not (kind and kind >= U.MAP_TYPES.micro and parent and parent > 0) then return map end
 		map = parent
 	end
 	return map
@@ -157,11 +155,7 @@ local function Met()
 end
 
 -- Told once per flight master and per character.
-local function Told()
-	local db = ns.DB()
-	db.flightTold = type(db.flightTold) == "table" and db.flightTold or {}
-	return db.flightTold
-end
+local function Told() return U.Sub(ns.DB(), "flightTold") end
 
 -- A look around: the nearest flight master of your side you have not found, in your zone or near you, told.
 function ns.LookForFlightMasters()
@@ -195,7 +189,7 @@ function ns.LookForFlightMasters()
 	told[best.id] = time()
 	W.Toast(L.FLIGHT_UNKNOWN, L.FLIGHT_UNKNOWN_AT:format(best.name, math.floor(bestDistance + 0.5)), {
 		kicker = L.ADDON, icon = ns.FLIGHT_ICON, tone = "blue", wait = 120, kind = "mapsFlight",
-		onClick = function() ns.GoTo(best) end, hint = U.UsingPad and U.UsingPad() and L.FLIGHT_FOLLOW_HINT_PAD or L.FLIGHT_FOLLOW_HINT,
+		onClick = function() ns.GoTo(best) end, hint = U.UsingPad() and L.FLIGHT_FOLLOW_HINT_PAD or L.FLIGHT_FOLLOW_HINT,
 		-- (found while the notice waited, after a fight, or the notices turned off meanwhile: nothing to say any more)
 		still = function()
 			local now = ns.Settings()

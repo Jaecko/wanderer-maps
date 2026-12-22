@@ -127,7 +127,7 @@ local function PlayerOn(id)
 	local cave = Cave(id)
 	if cave then
 		local position = Safe(C_Map.GetPlayerMapPosition, cave.zone, "player")
-		if not position or (Util.IsSecret and Util.IsSecret(position)) then return nil end
+		if not position or Util.IsSecret(position) then return nil end
 		local x, y = Safe(position.GetXY, position)
 		x, y = Clean(x), Clean(y)
 		if not (x and y) then return nil end
@@ -178,11 +178,9 @@ function UG.WhereYouAre(lastFloor, lastCave)
 	end
 	-- A cave: indoors, inside its place on the zone.
 	if not Clean(Safe(IsIndoors)) then return nil end
-	local zone = Clean(Safe(C_Map.GetBestMapForUnit, "player"))
-	local position = zone and Safe(C_Map.GetPlayerMapPosition, zone, "player")
-	if not position or (Util.IsSecret and Util.IsSecret(position)) then return nil end
-	local x, y = Safe(position.GetXY, position)
-	local cave = UG.CaveAt(zone, Clean(x), Clean(y))
+	local zone, x, y = Util.HereOnMap()
+	if not zone then return nil end
+	local cave = UG.CaveAt(zone, x, y)
 	local seen = cave and type(lastCave) == "table" and lastCave[cave]
 	if seen and Cave(seen) and Cave(seen).floors[1] == cave then return seen end
 	return cave
@@ -252,7 +250,7 @@ function API.GetPlayerMapPosition(id, unit)
 	return setmetatable({ x = x, y = y }, Position)
 end
 
--- Diagnostic (/wmaps atlas, with the atlas's own): whether the game loads each picture of ours (SetTexture says it),
+-- Diagnostic (/wmaps atlas dump, with the atlas's own): whether the game loads each picture of ours (SetTexture says it),
 -- where the game says you stand (inside a dungeon an addon may be told nothing), and the map that would open now.
 function UG.Dump(out)
 	local probe = UG.probe or UIParent:CreateTexture(nil, "BACKGROUND")

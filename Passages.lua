@@ -17,13 +17,8 @@ local COUNT_MOST = 999
 local GROUND_MOST = 22 -- yards a second: faster is not a walk or a ride (a boat, a taxi, a fall)
 local SPEED_MOST, SLACK = 22, 80 -- yards a second a jump may be, and what a reading's delay is worth in yards
 local FRESH = 3600 -- seconds: an older reading of the zone left is no measure
-local ZONE = Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
 
-local function Store()
-	local data = ns.Data()
-	data.passages = type(data.passages) == "table" and data.passages or {}
-	return data.passages
-end
+local function Store() return U.Sub(ns.Data(), "passages") end
 
 -- A pair of zones, whichever way it is crossed.
 local function Key(a, b)
@@ -84,10 +79,7 @@ function ns.PassagePlausible(before, now)
 	return math.sqrt((now.wx - before.wx) ^ 2 + (now.wy - before.wy) ^ 2) <= SPEED_MOST * seconds + SLACK
 end
 
-local function IsZone(map)
-	local info = C_Map and C_Map.GetMapInfo and Safe(C_Map.GetMapInfo, map)
-	return type(info) == "table" and Clean(info.mapType) == ZONE
-end
+local function IsZone(map) return U.MapKind(map) == U.MAP_TYPES.zone end
 
 -- A crossing read: you were on the map of one zone (before), now on the map of another (now); each { map, wx, wy,
 -- instance, t }. True when it was learned.

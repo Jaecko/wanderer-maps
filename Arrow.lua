@@ -20,7 +20,8 @@ local STEP = 0.1 -- seconds between two looks
 local ARRIVE = 12 -- yards: reached
 local FAR_REACH = 70 -- yards: landed from a flight, a crossing, the stone
 local PASS_REACH = 30 -- yards: a crossing between two zones, learned (the point is a mean of where you crossed)
-local WIDTH, HEIGHT, ARROW_SIZE = 200, 110, 40
+local WIDTH, HEIGHT, ARROW_SIZE = 240, 110, 40 -- (240: the step line whole at 130 % text, every language)
+local TOP_ROOM, LINE_ROOM, ARROW_UP = 39, 15, 51 -- pixels: over the arrow (two lines), under it (the distance), its center from the foot
 local NEAR_ALPHA = 0.9
 local ON_COURSE, OFF_COURSE = math.rad(20), math.rad(90) -- heading off by less: gold; by more: amber
 local QUIET_AFTER, QUIET_ALPHA, QUIET_FADE = 3, 0.35, 0.4 -- seconds on course, its faded alpha, seconds to fade
@@ -121,8 +122,7 @@ function ns.Corpse()
 		if not map or map == 0 then return nil end
 		local x, y = CorpseOn(map)
 		if x then return { title = L.CORPSE, map = map, x = x, y = y, corpse = true, reach = CORPSE_REACH } end
-		local info = C_Map and C_Map.GetMapInfo and Safe(C_Map.GetMapInfo, map)
-		map = type(info) == "table" and Clean(info.parentMapID) or nil
+		map = select(2, U.MapKind(map))
 	end
 	return nil
 end
@@ -136,13 +136,15 @@ local function PlaceGamePin(followed)
 		return
 	end
 	if wanted then
-		if not SamePoint(followed.map, followed.x, followed.y) and U.Pin(followed.map, followed.x, followed.y) then
+		-- (one of the game's maps open: U.Pin would wait for it to close, and ours, still on the old point, would read as
+		-- another's meanwhile; it is moved at the first look after)
+		if not SamePoint(followed.map, followed.x, followed.y) and not (placed and U.MapShown()) and U.Pin(followed.map, followed.x, followed.y) then
 			SetPlaced({ map = followed.map, x = followed.x, y = followed.y })
 		end
 	elseif placed then
 		-- (still ours, or waiting for the game's map to close to be put: taken away)
 		SetPlaced(nil)
-		if U.ClearPin then U.ClearPin() end
+		U.ClearPin()
 	end
 end
 
@@ -150,7 +152,7 @@ end
 -- rebuild its marks under our name and be refused): the arrow in the world is ours.
 local function ClearGamePin()
 	SetPlaced(nil)
-	if U.ClearPin then U.ClearPin() end
+	U.ClearPin()
 end
 
 -- What is followed: a step of the route, else the game's own pin (an option). { title, map, x, y, step }.
@@ -172,14 +174,10 @@ function ns.Followed()
 		return { title = Words(step), map = step.map, x = step.x, y = step.y, step = true, goal = step, reach = ARRIVE }
 	end
 	-- (the game's pin is followed for the arrow only: with ours off or another shown, it is never taken away on arrival)
-	if settings.followGame and settings.arrow and C_Map and C_Map.GetUserWaypoint then
-		local point = Safe(C_Map.GetUserWaypoint)
-		if type(point) == "table" and point.uiMapID and type(point.position) == "table" then
-			local x, y = Clean(point.position.x), Clean(point.position.y)
-			-- (a pin left where the way has just ended is not followed again)
-			local map = Clean(point.uiMapID)
-			if x and y and not Near(ended, map, x, y, ENDED_NEAR) then return { title = L.GAME_PIN, map = map, x = x, y = y } end
-		end
+	if settings.followGame and settings.arrow then
+		local map, x, y = GamePin()
+		-- (a pin left where the way has just ended is not followed again)
+		if map and not Near(ended, map, x, y, ENDED_NEAR) then return { title = L.GAME_PIN, map = map, x = x, y = y } end
 	end
 	return nil
 end
@@ -198,7 +196,7 @@ local function Reached(followed)
 		local nextStep = ns.NextOpenStep and ns.NextOpenStep() or nil
 		local step = ns.CurrentStep()
 		-- (a step of a quest: a click on the notice opens its sheet)
-		local quest = step and step.quest and ns.CanOpenQuest and ns.CanOpenQuest() and step.quest or nil
+		local quest = step and step.quest and ns.CanOpenQuest() and step.quest or nil
 		W.Toast(nextStep and L.STEP_REACHED:format(step and Words(step) or followed.title) or L.ROUTE_DONE,
 			nextStep and L.NEXT_IS:format(Words(nextStep)) or "",
 			{ icon = ns.QUEST_ARROW, tone = "good", kicker = L.ADDON, kind = "mapsStep", kindName = L.STEP_REACHED_KIND, latest = true,
@@ -288,10 +286,26 @@ end
 -- The arrow's color by how far off your heading is: gold on course, soft a little off, amber behind you.
 local function Heading(rotation)
 	local off = math.abs((rotation + math.pi) % (2 * math.pi) - math.pi)
-	local c, alpha = (rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).gold, 1
-	if off > OFF_COURSE then c = (rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).warn elseif off > ON_COURSE then c, alpha = (rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).soft, 0.9 end
-	arrow.texture:SetVertexColor(c[1], c[2], c[3])
+	local role, alpha = "gold", 1
+	if off > OFF_COURSE then role = "warn" elseif off > ON_COURSE then role, alpha = "soft", 0.9 end
+	arrow.texture:SetVertexColor(Skin.ScreenRGB(role))
 	return off <= ON_COURSE, alpha
+end
+
+-- Shown (or not) at the height its words ask: the name, who or where and the distance may each take a second line,
+-- the arrow between them.
+local function Present(shown)
+	local above = U.Measure(arrow.title, "GetStringHeight", 0) + U.Measure(arrow.sub, "GetStringHeight", 0) + 5
+	local up = math.max(0, math.ceil(above - TOP_ROOM))
+	local down = math.max(0, math.ceil(U.Measure(arrow.distance, "GetStringHeight", 0) - LINE_ROOM))
+	if arrow.up ~= up or arrow.down ~= down then
+		arrow.up, arrow.down = up, down
+		arrow:SetHeight(HEIGHT + up + down)
+		arrow:SetHitRectInsets((WIDTH - 80) / 2, (WIDTH - 80) / 2, 0, HEIGHT - 82 + down)
+		arrow.texture:SetPoint("CENTER", arrow, "BOTTOM", 0, ARROW_UP + down)
+		arrow.check:SetPoint("CENTER", arrow, "BOTTOM", 0, ARROW_UP + down)
+	end
+	arrow:SetShown(shown)
 end
 
 -- The way's end: the check a moment, then the arrow fades away and hides (nothing comes back until a new
@@ -314,7 +328,7 @@ local function End(shown)
 	arrow.elsewhere = nil
 	quietSince, quietAlpha = nil, 1
 	arrow:SetAlpha(spent <= END_CHECK and 1 or math.max(0, 1 - (spent - END_CHECK) / END_FADE))
-	arrow:SetShown(shown)
+	Present(shown)
 	return true
 end
 
@@ -347,19 +361,18 @@ local function Look()
 	arrow.texture:SetShown(not arrived)
 	if arrived then
 		Quiet(false)
-		return arrow:SetShown(shown)
+		return Present(shown)
 	end
 	local angle, distance, flying = ns.Bearing(followed)
 	if not angle then
 		-- (where the game keeps your place to itself: the zone of the point, a click opens its map)
 		arrow.texture:SetAlpha(0.65)
-		arrow.texture:SetVertexColor((rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).soft[1], (rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).soft[2], (rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).soft[3])
+		arrow.texture:SetVertexColor(Skin.ScreenRGB("soft"))
 		local zone = followed.map and U.MapName(followed.map)
 		arrow.elsewhere = zone and followed.map or nil
 		arrow.distance:SetText(zone and L.ELSEWHERE_IN:format(zone) or L.UNKNOWN_HERE)
 		Quiet(false)
-		arrow:SetShown(shown)
-		return
+		return Present(shown)
 	end
 	arrow.elsewhere = nil
 	local reach = followed.reach or ARRIVE
@@ -370,7 +383,7 @@ local function Look()
 	arrow.distance:SetText(ns.DistanceWords(followed, distance, flying) .. EtaPart(followed, distance))
 	arrow.steps:SetText(StepPart(followed, distance))
 	Quiet(onCourse and not near and not flying)
-	arrow:SetShown(shown)
+	Present(shown)
 	-- (the corpse reached: nothing to tick, the arrow waits for the resurrection)
 	-- (a companion followed is never reached; a crossing is reached once you stand in the zone it leads to)
 	local crossed = followed.leg and followed.leg.cross and ns.InZone and ns.InZone(followed.leg.cross)
@@ -380,7 +393,7 @@ local function Look()
 end
 
 -- What the arrow follows and why it is reached or not, said in the chat and kept in the saved variables
--- (WandererMapsDB.routeDump): /wmaps trajet. Read only, nothing changes.
+-- (WandererMapsDB.routeDump): /wmaps route. Read only, nothing changes.
 function ns.RouteDump()
 	local route = ns.Route()
 	local out = { time = date("%Y-%m-%d %H:%M:%S"), current = route.current, leg = route.leg, steps = {}, legs = {} }
@@ -404,17 +417,17 @@ function ns.RouteDump()
 			planned = route.planned, sinceReached = GetTime() - reachedAt }
 	end
 	WandererMapsDB.routeDump = out
-	W.Print(("trajet : étape %s/%d, tronçon %s/%d"):format(tostring(route.current), #route.steps, tostring(route.leg), #(route.legs or {})))
+	W.Print(("route: step %s/%d, leg %s/%d"):format(tostring(route.current), #route.steps, tostring(route.leg), #(route.legs or {})))
 	if followed then
 		local f = out.followed
-		W.Print(("suit : %s | distance %s | arrivée sous %s | en vol %s | traversé %s"):format(tostring(f.title),
+		W.Print(("follows: %s | distance %s | reached under %s | flying %s | crossed %s"):format(tostring(f.title),
 			f.distance and ("%.0f"):format(f.distance) or "?", tostring(f.reach), tostring(f.flying), tostring(f.crossed)))
 	else
-		W.Print("suit : rien")
+		W.Print("follows: nothing")
 	end
-	W.Print(("ici : carte %s, zone %s, monde %s"):format(tostring(out.here.map), tostring(out.here.zone), px and ("%.0f, %.0f"):format(px, py) or "?"))
+	W.Print(("here: map %s, zone %s, world %s"):format(tostring(out.here.map), tostring(out.here.zone), px and ("%.0f, %.0f"):format(px, py) or "?"))
 	for _, line in ipairs(out.legs) do W.Print("  " .. line) end
-	W.Print("Gardé dans les variables : /reload puis WandererMaps.lua (routeDump).")
+	W.Print(L.ATLAS_DUMP_DONE)
 end
 
 -- The map of the point followed, in the atlas (a click on the arrow when you are elsewhere).
@@ -430,6 +443,7 @@ local function Create()
 	arrow:EnableMouse(true)
 	-- (the mouse caught only on the glyph and the name over it: a camera turn begun beside it stays the camera's)
 	arrow:SetHitRectInsets((WIDTH - 80) / 2, (WIDTH - 80) / 2, 0, HEIGHT - 82)
+	arrow.up, arrow.down = 0, 0
 	arrow:SetMovable(true)
 	arrow:RegisterForDrag("LeftButton")
 	arrow:SetScript("OnMouseDown", function(self) self.dragged = false end)
@@ -449,58 +463,49 @@ local function Create()
 		if button == "LeftButton" and not self.dragged and self.elsewhere then OpenMap(self.elsewhere) end
 	end)
 	-- Moved with every other piece in Wanderer's placing mode too, its place kept here as before.
-	if W.Placeable then
-		W.Placeable({ key = "mapsArrow", label = function() return L.ARROW_PLACE end, frame = arrow,
-			load = function() return ns.DB().arrow end, save = function(spot) ns.DB().arrow = spot end,
-			enabled = function()
-				local settings = ns.Settings()
-				return settings and settings.enabled and settings.arrow and true or false
-			end,
-			default = { "TOP", "TOP", 0, -140 } })
-	end
-	local saved = ns.DB().arrow
-	-- (placed by Wanderer; an older one: here, the same place)
-	if not (W.PlaceApply and W.PlaceApply("mapsArrow", arrow)) then
-		if type(saved) == "table" and saved[1] then
-			arrow:SetPoint(saved[1], UIParent, saved[1], saved[2], saved[3])
-		else
-			arrow:SetPoint("TOP", UIParent, "TOP", 0, -140)
-		end
-	end
+	W.Placeable({ key = "mapsArrow", label = function() return L.ARROW_PLACE end, frame = arrow,
+		load = function() return ns.DB().arrow end, save = function(spot) ns.DB().arrow = spot end,
+		enabled = function() return ns.On() and ns.Settings().arrow and true or false end,
+		default = { "TOP", "TOP", 0, -140 } })
+	W.PlaceApply("mapsArrow", arrow)
 	if arrow.SetIgnoreParentAlpha then arrow:SetIgnoreParentAlpha(true) end
-	arrow.title = (rawget(Skin, "ScreenText") or Skin.Text)(arrow, "GameFontNormal", "gold")
+	arrow.title = Skin.ScreenText(arrow, "GameFontNormal", "gold")
 	arrow.title:SetPoint("TOP", arrow, "TOP", 0, -2)
 	arrow.title:SetWidth(WIDTH - 8)
 	arrow.title:SetJustifyH("CENTER")
-	if arrow.title.SetWordWrap then arrow.title:SetWordWrap(false) end
-	arrow.sub = (rawget(Skin, "ScreenText") or Skin.Text)(arrow, "GameFontHighlightSmall", "muted")
+	arrow.title:SetWordWrap(true)
+	arrow.title:SetMaxLines(2)
+	arrow.sub = Skin.ScreenText(arrow, "GameFontHighlightSmall", "muted")
 	arrow.sub:SetPoint("TOP", arrow.title, "BOTTOM", 0, -2)
 	arrow.sub:SetWidth(WIDTH - 8)
 	arrow.sub:SetJustifyH("CENTER")
-	if arrow.sub.SetWordWrap then arrow.sub:SetWordWrap(false) end
+	arrow.sub:SetWordWrap(true)
+	arrow.sub:SetMaxLines(2)
 	arrow.texture = arrow:CreateTexture(nil, "ARTWORK")
 	arrow.texture:SetSize(ARROW_SIZE, ARROW_SIZE)
-	arrow.texture:SetPoint("CENTER", arrow, "CENTER", 0, -4)
+	arrow.texture:SetPoint("CENTER", arrow, "BOTTOM", 0, ARROW_UP)
 	arrow.texture:SetTexture(ns.QUEST_ARROW)
-	arrow.texture:SetVertexColor((rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).gold[1], (rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).gold[2], (rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).gold[3])
+	arrow.texture:SetVertexColor(Skin.ScreenRGB("gold"))
 	arrow.check = Skin.Glyph(arrow, "check", 26)
-	arrow.check:SetPoint("CENTER", arrow, "CENTER", 0, -4)
-	arrow.check:SetVertexColor((rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).good[1], (rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).good[2], (rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).good[3])
+	arrow.check:SetPoint("CENTER", arrow, "BOTTOM", 0, ARROW_UP)
+	arrow.check:SetVertexColor(Skin.ScreenRGB("good"))
 	arrow.check:Hide()
-	arrow.distance = (rawget(Skin, "ScreenText") or Skin.Text)(arrow, "GameFontHighlightSmall", "text")
+	arrow.distance = Skin.ScreenText(arrow, "GameFontHighlightSmall", "text")
 	arrow.distance:SetPoint("BOTTOM", arrow, "BOTTOM", 0, 16)
 	arrow.distance:SetWidth(WIDTH - 8)
 	arrow.distance:SetJustifyH("CENTER")
-	if arrow.distance.SetWordWrap then arrow.distance:SetWordWrap(false) end
+	arrow.distance:SetWordWrap(true)
+	arrow.distance:SetMaxLines(2)
 	-- (the step's number and the whole route's time, quieter, under the distance)
-	arrow.steps = (rawget(Skin, "ScreenText") or Skin.Text)(arrow, "GameFontHighlightSmall", "muted")
+	arrow.steps = Skin.ScreenText(arrow, "GameFontHighlightSmall", "muted")
 	arrow.steps:SetPoint("BOTTOM", arrow, "BOTTOM", 0, 2)
 	arrow.steps:SetWidth(WIDTH - 8)
 	arrow.steps:SetJustifyH("CENTER")
 	if arrow.steps.SetWordWrap then arrow.steps:SetWordWrap(false) end
 	-- (it says it points as the crow flies: the roads and passes are yours to find, a choice and not a fault)
+	-- (a name longer than its two lines: said whole first)
 	Skin.Tooltip(arrow, function(self)
-		return (self.elsewhere and (L.ARROW_TIP .. "\n" .. L.ARROW_MAP_TIP) or L.ARROW_TIP) .. "\n" .. L.ARROW_CROW
+		return Skin.WholeTip(self.title, (self.elsewhere and (L.ARROW_TIP .. "\n" .. L.ARROW_MAP_TIP) or L.ARROW_TIP) .. "\n" .. L.ARROW_CROW)
 	end, "ANCHOR_BOTTOM")
 	driver = CreateFrame("Frame")
 	driver:SetScript("OnUpdate", function(_, elapsed)
@@ -549,9 +554,9 @@ function ns.InitArrow()
 		"PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST" }) do
 		pcall(events.RegisterEvent, events, event)
 	end
-	-- (back in the world: the way planned again from where you stand)
+	-- (back in the world: the way planned again from where you stand; Wanderer Maps off: nothing to plan)
 	events:SetScript("OnEvent", function(_, event)
-		if event == "PLAYER_ENTERING_WORLD" then return ns.Replan() end
+		if event == "PLAYER_ENTERING_WORLD" and ns.On() then return ns.Replan() end
 		ns.RefreshArrow()
 	end)
 end

@@ -23,19 +23,15 @@ local HEARTHSTONE = 6948
 function ns.Data()
 	WandererMapsAccountDB = type(WandererMapsAccountDB) == "table" and WandererMapsAccountDB or {}
 	local data = WandererMapsAccountDB
-	data.taxi = type(data.taxi) == "table" and data.taxi or {}
-	data.learned = type(data.learned) == "table" and data.learned or {}
-	data.fares = type(data.fares) == "table" and data.fares or {}
+	U.Sub(data, "taxi")
+	U.Sub(data, "learned")
+	U.Sub(data, "fares")
 	return data
 end
 
 -- Flight paths -----------------------------------------------------------------------------------------------
 
-local function Known()
-	local db = ns.DB()
-	db.knownTaxi = type(db.knownTaxi) == "table" and db.knownTaxi or {}
-	return db.knownTaxi
-end
+local function Known() return U.Sub(ns.DB(), "knownTaxi") end
 
 -- The flight nodes this character has found (every one its flight map shows, reachable or not); nil until a
 -- flight map was seen with it.
@@ -50,7 +46,7 @@ function ns.LearnTaxi()
 	if not map then return end
 	local taxi, known = ns.Data().taxi, Known()
 	local db = ns.DB()
-	db.metTaxi = type(db.metTaxi) == "table" and db.metTaxi or {}
+	U.Sub(db, "metTaxi")
 	local count = 0
 	local nodes = C_TaxiMap and C_TaxiMap.GetAllTaxiNodes and Safe(C_TaxiMap.GetAllTaxiNodes, map) or {}
 	-- (the fares from here, as the flight master asks them: the whole trip, the stops on the way counted)

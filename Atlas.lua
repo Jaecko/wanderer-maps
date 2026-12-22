@@ -15,15 +15,14 @@ local GOLD = Skin and Skin.COLORS.gold
 local Safe, Clean = U and U.Safe, U and U.Clean
 -- (the maps the game ships but never shows, dungeon floors and caves, answered as its own: Underground.lua)
 local C_Map = ns.MapAPI or C_Map
--- (the controller's tests came with Wanderer's API 18: an older one has no pad)
-local function UsingPad() return U.UsingPad and U.UsingPad() or false end
 
 local WIDTH_MOST, HEIGHT_MOST = 1320, 820
 local WIDTH_LEAST, HEIGHT_LEAST = 860, 540
 local SCREEN_SHARE = 0.88
 local TOP = 56
 local GAME_TOP = 36 -- (the game look: the heading in the game's bar, one line of actions over the map)
-local function Top() return (Skin.GameWindows and Skin.GameWindows()) and GAME_TOP or TOP end
+-- (the heading's words larger: the map begins lower, under them)
+local function Top() return Skin.GameWindows() and GAME_TOP or TOP + math.floor(34 * (math.max(1, Skin.TextScale()) - 1) + 0.5) end
 local RIGHT_COLUMN = 290
 local STRIP = 44
 local ZOOMS = { 1, 1.6, 2.5, 4, 6 }
@@ -50,7 +49,6 @@ function ns.AtlasFrame() return window end
 function ns.AtlasMap() return map end
 function ns.AtlasZoom() return zoom end
 function ns.AtlasMapSize() return mapWide, mapTall end
-function ns.AtlasScale() return math.max(fit * zoom, 0.01) end
 function ns.AtlasUI() return ui end
 
 local function Db()
@@ -71,6 +69,7 @@ local padOn, padX, padY = false, 0, 0
 -- The projection -----------------------------------------------------------------------------------------------
 
 local function Scale() return math.max(fit * zoom, 0.01) end
+ns.AtlasScale = Scale
 
 -- A place of the map (0 to 1) -> the canvas (pixels from its top left).
 function ns.AtlasProject(x, y) return offsetX + x * mapWide * Scale(), offsetY + y * mapTall * Scale() end
@@ -305,17 +304,22 @@ local function ZoomToward(goal, cx, cy)
 	anchorMapX, anchorMapY = (cx - offsetX) / scale, (cy - offsetY) / scale
 end
 
+-- The notch the zoom stands on.
+local function ZoomIndex()
+	local index = 1
+	for at, value in ipairs(ZOOMS) do
+		if value <= zoomGoal + 0.01 then index = at end
+	end
+	return index
+end
+
 -- One notch in or out, toward what is under the mouse.
 local function Notch(direction, cx, cy)
 	-- (the map's picture not known yet: nothing to zoom)
 	if not mapWide then return end
 	EndGlide()
-	local index = 1
-	for at, value in ipairs(ZOOMS) do
-		if value <= zoomGoal + 0.01 then index = at end
-	end
 	if not cx then cx, cy = ui.clip:GetWidth() / 2, ui.clip:GetHeight() / 2 end
-	ZoomToward(ZOOMS[math.max(1, math.min(#ZOOMS, index + direction))], cx, cy)
+	ZoomToward(ZOOMS[math.max(1, math.min(#ZOOMS, ZoomIndex() + direction))], cx, cy)
 end
 ns.AtlasNotch = Notch
 
@@ -353,7 +357,8 @@ end
 
 -- The map shown ---------------------------------------------------------------------------------------------------
 
--- A dungeon's or a cave's floors over the map's corner (nothing when it has one floor): a click shows another.
+-- A dungeon's or a cave's floors over the map's corner, under the search box, on as many lines as the map's width asks
+-- (nothing when it has one floor): a click shows another.
 local function DrawFloors()
 	if not (ui and ui.floors) then return end
 	local floors, at = nil, nil
@@ -362,7 +367,6 @@ local function DrawFloors()
 		ui.floors:Hide()
 		return
 	end
-	local x = 0
 	for index, id in ipairs(floors) do
 		local button = ui.floorButtons[index]
 		if not button then
@@ -372,18 +376,24 @@ local function DrawFloors()
 					ns.AtlasSetMap(self.map)
 				end
 			end, nil, 22)
+			-- (its words read over any drawing of the floor; the game look's button has a ground of its own)
+			if not Skin.GameWindows() then
+				local ground = button:CreateTexture(nil, "BACKGROUND", nil, -8)
+				ground:SetAllPoints()
+				ground:SetColorTexture(0.05, 0.08, 0.13, 0.82)
+			end
 			ui.floorButtons[index] = button
 		end
 		local _, name = ns.Underground.Names(id)
 		button.map = id
 		button:SetLabel(Skin.Colorize(name or tostring(index), index == at and "gold" or "label"))
-		button:ClearAllPoints()
-		button:SetPoint("TOPLEFT", ui.floors, "TOPLEFT", x, 0)
 		button:Show()
-		x = x + button:GetWidth() + 4
 	end
 	for index = #floors + 1, #ui.floorButtons do ui.floorButtons[index]:Hide() end
-	ui.floors:SetWidth(math.max(1, x))
+	local wide = math.max(60, (ui.clip:GetWidth() or 0) - 16)
+	ui.floors:ClearAllPoints()
+	ui.floors:SetPoint("TOPLEFT", ui.clip, "TOPLEFT", 8, -(ui.side:IsShown() and 14 + ui.search:GetHeight() or 8))
+	ui.floors:SetSize(wide, math.max(1, Skin.Flow(ui.floors, ui.floorButtons, 0, 0, wide, 4, 4)))
 	ui.floors:Show()
 end
 
@@ -463,10 +473,7 @@ local function Wheel(direction, cx, cy)
 		local scale = Scale()
 		local child = ns.AtlasChildAt((cx - offsetX) / (mapWide * scale), (cy - offsetY) / (mapTall * scale))
 		if child then
-			local index = 1
-			for at, value in ipairs(ZOOMS) do
-				if value <= zoomGoal + 0.01 then index = at end
-			end
+			local index = ZoomIndex()
 			local closer = fit * ZOOMS[math.min(#ZOOMS, index + 1)]
 			local x0, x1, y0, y1 = RectOn(child, map)
 			local fill = x0 and math.max((x1 - x0) * mapWide * closer / ui.clip:GetWidth(), (y1 - y0) * mapTall * closer / ui.clip:GetHeight()) or 0
@@ -493,13 +500,17 @@ local function Relayout()
 	ui.card:SetShown(not walking)
 	ui.clip:ClearAllPoints()
 	ui.clip:SetPoint("TOPLEFT", window, "TOPLEFT", ui.margin, -Top())
+	ui.card:SetPoint("TOPRIGHT", window, "TOPRIGHT", -ui.margin, -Top())
 	ui.clip:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -ui.margin - (walking and 0 or RIGHT_COLUMN + 10), ui.margin + STRIP)
 	window:SetAlpha(walking and 0.82 or 1)
 	FitToCanvas()
 	Apply()
 	ns.AtlasFitLegend()
+	ns.AtlasFitSearch()
+	ns.AtlasFitText()
+	DrawFloors()
 	-- (the route's steps along the bottom: as many as the new width holds)
-	if ns.AtlasDrawStrip then ns.AtlasDrawStrip() end
+	ns.AtlasDrawStrip()
 end
 ns.AtlasRelayout = Relayout
 
@@ -559,13 +570,12 @@ local stickX, stickY = 0, 0
 
 -- The cursor's hint: the controller's own icons when the game has them, else the words; on a pin, the left
 -- button opens its card, and the top one too on your own steps and notes (their right click).
--- (the card's word is Maps' own: the core has it only from its API 21)
 local function PadHint()
 	if not (padLook and padLook.hint) then return end
 	local data = padPin and padPin.data
 	local own = data and (data.kind == "step" or data.kind == "note")
-	local keys = Skin.PadKeys and Skin.PadKeys({ { "PADLSTICKAXIS", "MAP" }, { "PADRSTICKAXIS", "ZOOM" }, { "PAD1", "CHOOSE" },
-		{ "PAD3", data and L.PAD_PLACE or "NOTE" }, { "PAD4", own and L.PAD_PLACE or "BACK" } })
+	local keys = Skin.PadKeys({ { "PADLSTICKAXIS", "MAP" }, { "PADRSTICKAXIS", "ZOOM" }, { "PAD1", "CHOOSE" },
+		{ "PAD3", data and "PLACE" or "NOTE" }, { "PAD4", own and "PLACE" or "BACK" } })
 	padLook.hint:SetText(keys or L.ATLAS_PAD_HINT)
 end
 
@@ -584,7 +594,7 @@ local function PadLeave()
 	padOn = false
 	PadFeel(nil)
 	-- (the list's chosen button speaks again of its own keys)
-	if was and Skin.PadRefreshHint then Skin.PadRefreshHint() end
+	if was then Skin.PadRefreshHint() end
 end
 
 local function PadLook()
@@ -643,7 +653,7 @@ local function PadPinUnder()
 end
 
 local function PadMove(elapsed)
-	local holds = Skin.PadHolds and Skin.PadHolds(window) and not Db().walk
+	local holds = Skin.PadHolds(window) and not Db().walk
 	if not holds then
 		if padLook then padLook:Hide() end
 		return PadLeave()
@@ -656,7 +666,7 @@ local function PadMove(elapsed)
 	if math.abs(x) > PAD_DEAD or math.abs(y) > PAD_DEAD then
 		-- (the stick during a glide: the glide ends where it was going, the stick moves from there)
 		if glide then EndGlide() end
-		if not padOn and Skin.PadRefreshHint then
+		if not padOn then
 			padOn = true
 			Skin.PadRefreshHint()
 		end
@@ -708,7 +718,7 @@ end
 local function PadNote()
 	if not padOn then return false end
 	-- (on a pin: its place card, as its right click opens it)
-	if padPin and padPin.data and ns.AtlasPlaceCard then
+	if padPin and padPin.data then
 		ns.AtlasPlaceCard(padPin.data, padPin)
 		return true
 	end
@@ -728,7 +738,7 @@ local function Tick(_, elapsed)
 	PressMove()
 	PadMove(elapsed)
 	-- (the quests' zones are worked out once the glide is over: every frame of it goes to the maps)
-	if not glide then ns.AtlasZonesUpdate(elapsed) end
+	if not glide then ns.AtlasZonesUpdate() end
 	followedAt = followedAt + elapsed
 	if followedAt >= FOLLOW_EVERY then
 		followedAt = 0
@@ -757,7 +767,7 @@ local function Build(self)
 	ground:SetAllPoints()
 	ground:SetColorTexture(0.04, 0.07, 0.11, 1)
 	-- (the game look: a quiet grey edge around the map, no golden one)
-	if Skin.GameWindows and Skin.GameWindows() then
+	if Skin.GameWindows() then
 		Skin.Edges(clip, Skin.RGB("muted", 0.3))
 	else
 		Skin.Edges(clip, GOLD[1], GOLD[2], GOLD[3], 0.16)
@@ -784,9 +794,8 @@ local function Build(self)
 	-- (a dungeon's or a cave's floors, one button each, over the map's top left corner: DrawFloors; on the window, not the
 	-- map, so that a controller reaches them, the map's own pieces being left to its cursor)
 	ui.floors = CreateFrame("Frame", nil, window)
-	ui.floors:SetPoint("TOPLEFT", clip, "TOPLEFT", 8, -8)
-	ui.floors:SetSize(1, 22)
-	ui.floors:SetFrameLevel(ui.overlay:GetFrameLevel() + 20)
+	-- (over the map's marks, under the search's finds)
+	ui.floors:SetFrameLevel(ui.overlay:GetFrameLevel() + 85)
 	ui.floorButtons = {}
 	clip:SetScript("OnMouseDown", PressDown)
 	clip:SetScript("OnMouseUp", PressUp)
@@ -803,9 +812,9 @@ local function Build(self)
 	window:HookScript("OnShow", function() ns.AtlasListen(true) end)
 	window:HookScript("OnHide", function()
 		ns.AtlasListen(false)
-		if ns.AtlasHideSheet then ns.AtlasHideSheet() end
+		ns.AtlasHideSheet()
 		-- (a creature's card beside it goes with it, and its habitat)
-		if ns.AtlasHabitat then ns.AtlasHabitat(nil) end
+		ns.AtlasHabitat(nil)
 		local bestiary = _G.WandererBestiary
 		if type(bestiary) == "table" and bestiary.Hide then bestiary.Hide(window) end
 		press = nil
@@ -821,8 +830,8 @@ local function Layout() Relayout() end
 local function Create()
 	-- (the left button: a note where the cursor stands, as Alt + click; its word is said by the cursor's own hint, and
 	-- while the stick drives the cursor the list button chosen before says nothing of its own keys)
-	local pad = Skin.PadHolds and { click = PadClick, right = PadRight, wheel = PadWheel, alt = PadNote, onNavigate = PadLeave,
-		owns = function() return padOn end } or nil
+	local pad = { click = PadClick, right = PadRight, wheel = PadWheel, alt = PadNote, onNavigate = PadLeave,
+		owns = function() return padOn end }
 	local wide, tall = StartingSize()
 	Skin.Window({ name = "WandererMapsAtlas", title = L.ATLAS, settings = "ext:maps", point = { "CENTER", UIParent, "CENTER", 0, 10 },
 		save = "mapsAtlasPos", key = "atlas", width = wide, height = tall, minWidth = WIDTH_LEAST, minHeight = HEIGHT_LEAST,
@@ -830,9 +839,6 @@ local function Create()
 		-- (its size kept where it always was)
 		size = { get = function() local db = Db() return db.w and { db.w, db.h } or nil end,
 			set = function(w, h) Db().w, Db().h = w, h end } })
-	window.grip.padIgnored = true -- (dragged: a mouse's)
-	window.grip:SetScript("OnEnter", function(self) ns.ShowTip(self, { L.ATLAS_RESIZE }, "ANCHOR_LEFT") end)
-	window.grip:SetScript("OnLeave", function(self) Skin.HideTip(self) end)
 end
 
 -- Opens it on a map (none: where you are), at a place of it if given.
@@ -840,9 +846,11 @@ function ns.AtlasShow(id, x, y)
 	if not window then Create() end
 	local wasShown = window:IsShown()
 	-- (opened: the quest you follow chosen at once on its map)
-	if not wasShown and ns.AtlasOfferPinned then ns.AtlasOfferPinned() end
+	if not wasShown then ns.AtlasOfferPinned() end
 	window:Show()
 	if not wasShown then ns.AtlasZonesOpened() end
+	-- (a window just opened may be read aloud as the game's quest text is)
+	if not wasShown then W.ReadGesture() end
 	local goal = id or (not wasShown and WhereYouAre()) or map or WhereYouAre()
 	local drawn = goal and (goal ~= map or not wasShown) and ns.AtlasSetMap(goal)
 	-- (no map at all yet, where you are has none: never a canvas without one)
@@ -876,7 +884,7 @@ function ns.AtlasToGameMap()
 	if window then window:Hide() end
 	-- (a controller: the game's map is never asked for from here, it blocks the game's own actions. Already open behind
 	-- this window, it is simply seen again; closed, the button is the game's own key, padBinding.)
-	if UsingPad() then return end
+	if U.UsingPad() then return end
 	if ToggleWorldMap then pcall(ToggleWorldMap) end
 end
 
@@ -899,10 +907,8 @@ end
 BINDING_NAME_WANDERERMAPS_ATLAS = L.ATLAS
 BINDING_NAME_WANDERERMAPS_JOURNAL = L.ATLAS_TAB_JOURNAL
 local function PressKey(view)
-	-- (the keys do nothing until Wanderer Maps is set up)
-	if not ns.ready then return end
-	local settings = ns.Settings()
-	if settings and settings.enabled then ns.AtlasToggle(view) end
+	-- (nothing until Wanderer Maps is set up; turned off, said as the command says it)
+	if ns.ready then ns.AtlasAsked(view) end
 end
 function WandererMaps_Atlas() PressKey("map") end
 function WandererMaps_Journal() PressKey("journal") end
@@ -912,7 +918,7 @@ function WandererMaps_Journal() PressKey("journal") end
 -- controller state would be written by an addon, and the game would then block its own actions.
 local function FromGameMap()
 	local id = WorldMapFrame.GetMapID and Clean(Safe(WorldMapFrame.GetMapID, WorldMapFrame))
-	if not UsingPad() and not InCombatLockdown() and ToggleWorldMap then pcall(ToggleWorldMap) end
+	if not U.UsingPad() and not InCombatLockdown() and ToggleWorldMap then pcall(ToggleWorldMap) end
 	ns.AtlasShow(id)
 	ns.AtlasSetPanel("map")
 end
@@ -938,24 +944,21 @@ function ns.InitAtlas()
 	-- (a controller asking for the game's map by its own key, from the atlas: the atlas gives way)
 	if WorldMapFrame and WorldMapFrame.HookScript then
 		WorldMapFrame:HookScript("OnShow", function()
-			if UsingPad() and window and window:IsShown() then window:Hide() end
+			if U.UsingPad() and window and window:IsShown() then window:Hide() end
 		end)
 	end
 	-- (the controller's wheel: the atlas in front of the game's map, when it takes the map's key)
-	local kit = _G.Wanderer and _G.Wanderer.Skin
-	if kit and kit.PadStandIn then
-		kit.PadStandIn({ micro = _G.QuestLogMicroButton, binding = "TOGGLEWORLDMAP",
-			wanted = function()
-				local settings = ns.Settings()
-				return settings and settings.enabled and settings.atlas
-			end,
-			game = function() return _G.WorldMapFrame end,
-			open = function()
-				ns.AtlasShow()
-				ns.AtlasSetPanel("map")
-			end,
-			window = function() return window end })
-	end
+	Skin.PadStandIn({ micro = _G.QuestLogMicroButton, binding = "TOGGLEWORLDMAP",
+		wanted = function()
+			local settings = ns.Settings()
+			return settings and settings.enabled and settings.atlas
+		end,
+		game = function() return _G.WorldMapFrame end,
+		open = function()
+			ns.AtlasShow()
+			ns.AtlasSetPanel("map")
+		end,
+		window = function() return window end })
 	-- (the game asked ahead of time, softly, while the atlas is closed)
 	ns.AtlasAdvanceStart()
 	ns.AtlasPlaceKey()

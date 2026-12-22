@@ -49,15 +49,11 @@ end
 -- known on a zone elsewhere is left out (the boat or a flight then). A node whose map is not a zone's (unknown, a
 -- continent's) walks as before. Island(map): true, false (a zone elsewhere), nil (not known).
 local ISLANDS = { [1438] = true, [1457] = true }
-local ZONE_MAP = Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
 local zoneMaps = {}
 local function Island(map)
 	if not map then return nil end
 	if ISLANDS[map] then return true end
-	if zoneMaps[map] == nil then
-		local info = C_Map and C_Map.GetMapInfo and Safe(C_Map.GetMapInfo, map)
-		zoneMaps[map] = type(info) == "table" and Clean(info.mapType) == ZONE_MAP or false
-	end
+	if zoneMaps[map] == nil then zoneMaps[map] = U.MapKind(map) == U.MAP_TYPES.zone end
 	if zoneMaps[map] then return false end
 	return nil
 end
@@ -358,7 +354,7 @@ function ns.InitRouter()
 	local ticker
 	local function Watch()
 		local route = ns.Route()
-		local on = route and route.steps and route.steps[1] ~= nil
+		local on = ns.On() and route and route.steps and route.steps[1] ~= nil
 		if on and not ticker then
 			ticker = C_Timer.NewTicker(LOOK_EVERY, function() ns.BetterWay() end)
 		elseif not on and ticker then
@@ -381,7 +377,7 @@ function ns.LegWords(leg)
 	if leg.kind == "tram" then return L.LEG_TRAM:format(leg.name) end
 	if leg.kind == "hearth" then
 		local wait = leg.readyAt and leg.readyAt - GetTime() or 0
-		if wait >= 1 then return L.LEG_HEARTH_WAIT:format(leg.name, ns.Clock(wait)) end
+		if wait >= 1 then return L.LEG_HEARTH_WAIT:format(leg.name, U.Clock(wait + 0.5)) end
 		return L.LEG_HEARTH:format(leg.name)
 	end
 	if leg.target == "taxi" then return L.LEG_WALK_FM:format(leg.name) end

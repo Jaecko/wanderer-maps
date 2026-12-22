@@ -17,6 +17,7 @@ local U = W and W.Util
 local Safe, Clean = U and U.Safe, U and U.Clean
 
 local DEFAULTS = { gatherFree = 22, gatherNear = 30, gatherMost = 15, gatherRespawn = 10, gatherEmpty = true }
+local SAME_SPOT, SAME_FOR = 2, 60 -- yards and seconds: gathered again without a step aside, it is the same node (a vein struck again, a loot opened again)
 local MERGE = 7 -- yards: a gathering strictly closer than this to a known place is that place (not wider: the second node of a cluster is its own)
 local DEDUPE = 8 -- yards: two places this close are one stop of a tour
 local EMPTY_SECONDS = 300 -- a place seen empty stays pale this long
@@ -56,10 +57,8 @@ local store
 local function Store()
 	if store and store == (WandererMapsAccountDB or {}).gather then return store end
 	if type(WandererMapsAccountDB) ~= "table" then WandererMapsAccountDB = {} end
-	local data = WandererMapsAccountDB
-	data.gather = type(data.gather) == "table" and data.gather or {}
-	for key in pairs(CAPS) do data.gather[key] = type(data.gather[key]) == "table" and data.gather[key] or {} end
-	store = data.gather
+	store = U.Sub(WandererMapsAccountDB, "gather")
+	for key in pairs(CAPS) do U.Sub(store, key) end
 	return store
 end
 
@@ -151,7 +150,7 @@ end
 -- The places around you (the map you are on), with their world place; nothing while the one switch is off.
 function ns.GatherWorldSpots()
 	if not ns.GatherOn() then return {} end
-	local map = Clean and Clean(Safe(C_Map.GetBestMapForUnit, "player"))
+	local map = Clean(Safe(C_Map.GetBestMapForUnit, "player"))
 	return map and World(map) or {}
 end
 
@@ -179,6 +178,7 @@ end
 
 -- A gathering of an item at a place (at: { map, x, y (the map's), wx, wy, instance (the world's) }): the nearest known
 -- place of that item within MERGE yards is confirmed and taken, else a new place is learned there. True when kept.
+local lastNode -- the last one kept: { key, item, wx, wy, t }
 function ns.GatherHarvested(item, at)
 	local info = Kinds()[tonumber(item)]
 	if not (info and type(at) == "table" and at.map) then return false end
@@ -186,6 +186,13 @@ function ns.GatherHarvested(item, at)
 	if at.kind and at.kind ~= info.kind then return false end
 	local data = Store()
 	local now = Now()
+	local node = lastNode
+	if node and node.item == item and at.wx and node.wx and now >= node.t and now - node.t <= SAME_FOR and (data.seen[node.key] or data.places[node.key])
+		and (at.wx - node.wx) ^ 2 + (at.wy - node.wy) ^ 2 <= SAME_SPOT * SAME_SPOT then
+		data.taken[node.key] = now
+		node.t = now
+		return true
+	end
 	local best, bestSquared = nil, MERGE * MERGE
 	if at.wx then
 		for _, spot in ipairs(World(at.map)) do
@@ -210,6 +217,7 @@ function ns.GatherHarvested(item, at)
 	data.empty[key] = nil
 	Trim(data.seen, CAPS.seen)
 	Trim(data.taken, CAPS.taken)
+	lastNode = { key = key, item = item, wx = at.wx, wy = at.wy, t = now }
 	Advance(key)
 	Changed()
 	return true
@@ -269,8 +277,7 @@ end
 
 -- The minimap's pins ------------------------------------------------------------------------------------------------
 
-local DOT_TINT = ns.GATHER_TINT
-local BACK_TINT, FAR_TINT = { 1, 0.82, 0.35 }, { 0.62, 0.62, 0.62 }
+local BACK_TINT = { 1, 0.82, 0.35 }
 -- On the minimap the game draws its own blips for the herbs and veins its tracking finds, and a frame of ours always
 -- lies over them (a child of the minimap is drawn after the minimap's own picture, and one below it would be hidden by
 -- the map). So a mark of ours is a thin hollow ring: its hole (78 percent of its width, 14 pixels at least) lets a blip
@@ -287,11 +294,11 @@ ns.GATHER_ALPHA = { possible = 0.6, possibleFar = 0.4, back = 0.7, empty = 0.35,
 
 -- A pin dressed for a place and its state: a ring (see above) tinted by the kind, sized and faded by the state.
 function ns.GatherDress(pin, spot, state, alpha)
-	local look = state .. ":" .. tostring(spot.kind) .. ":" .. tostring(spot.reachable)
+	local look = state .. ":" .. tostring(spot.kind) .. ":" .. tostring(spot.reachable) .. ":" .. W.Skin.ColorMode()
 	if pin.look ~= look then
 		pin.look = look
 		local size = RING_SIZE[state] or RING_SIZE.possible
-		local tint = state == "back" and BACK_TINT or not spot.reachable and FAR_TINT or DOT_TINT[spot.kind] or DOT_TINT.herb
+		local tint = state == "back" and BACK_TINT or not spot.reachable and W.Skin.SCREEN_COLORS.muted or ns.GatherTint(spot.kind)
 		pin:SetSize(size, size)
 		if pin.ring then pin.ring:SetSize(size + RING_EXTRA, size + RING_EXTRA) end
 		pin.icon:SetTexture(ns.GATHER_RING)
@@ -302,9 +309,6 @@ function ns.GatherDress(pin, spot, state, alpha)
 	local A = ns.GATHER_ALPHA
 	local base = state == "confirmed" and (spot.reachable and A.confirmed or A.confirmedFar) or state == "back" and A.back or state == "empty" and A.empty or (spot.reachable and A.possible or A.possibleFar)
 	pin:SetAlpha(base * alpha)
-	local words = ("%s (%s %d)"):format(spot.name or "?", spot.job or "", spot.skill or 0)
-	local state_words = state == "confirmed" and L.GATHER_STATE_CONFIRMED or state == "back" and L.GATHER_STATE_BACK or state == "empty" and L.GATHER_STATE_EMPTY
-	pin.tip = state_words and (words .. "\n" .. state_words) or words
 end
 
 -- The events ---------------------------------------------------------------------------------------------------------
@@ -321,11 +325,11 @@ local function SpellKind(id)
 	if not names then
 		names = {}
 		for known, kind in pairs({ [2366] = "herb", [2575] = "ore" }) do
-			local name = C_Spell and C_Spell.GetSpellName and Clean and Clean(Safe(C_Spell.GetSpellName, known))
+			local name = C_Spell and C_Spell.GetSpellName and Clean(Safe(C_Spell.GetSpellName, known))
 			if type(name) == "string" then names[name] = kind end
 		end
 	end
-	local name = C_Spell and C_Spell.GetSpellName and Clean and Clean(Safe(C_Spell.GetSpellName, id))
+	local name = C_Spell and C_Spell.GetSpellName and Clean(Safe(C_Spell.GetSpellName, id))
 	if type(name) ~= "string" then return nil end
 	judged[id] = names[name] or false
 	return names[name]
@@ -336,9 +340,9 @@ local function Standing()
 	local at = {}
 	local px, py, here = ns.Here()
 	at.wx, at.wy, at.instance = px, py, here
-	if U and U.HereOnMap then at.map, at.x, at.y = U.HereOnMap() end
+	at.map, at.x, at.y = U.HereOnMap()
 	-- (the map's own place unknown: the map alone still lets a known place be found by where you stand in the world)
-	if not at.map and Clean then at.map = Clean(Safe(C_Map.GetBestMapForUnit, "player")) end
+	if not at.map then at.map = Clean(Safe(C_Map.GetBestMapForUnit, "player")) end
 	return at
 end
 
@@ -359,7 +363,7 @@ end
 
 local function OnLoot()
 	local items = {}
-	for slot = 1, tonumber(Clean and Clean(Safe(GetNumLootItems)) or 0) or 0 do
+	for slot = 1, tonumber(Clean(Safe(GetNumLootItems))) or 0 do
 		local link = Clean(Safe(GetLootSlotLink, slot))
 		local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
 		if id and Kinds()[id] then items[#items + 1] = id end
@@ -383,7 +387,7 @@ end
 
 -- Whether the game's soft interaction is on (its setting is only read, never written).
 local function SoftOn()
-	local value = Clean and Clean(Safe(GetCVar, "softTargetInteract"))
+	local value = Clean(Safe(GetCVar, "softTargetInteract"))
 	return value ~= nil and tostring(value) ~= "0"
 end
 
@@ -445,6 +449,8 @@ function ns.InitGatherAssist()
 		else ns.GatherForget() pending, looted, held, heldKey = nil, nil, 0, nil end
 	end)
 	events:SetScript("OnUpdate", function(_, elapsed) Watch(elapsed) end)
+	-- (another colour-vision mode: the rings and the dots painted again)
+	W.OnColorMode(function() ns.GatherChanged() end)
 end
 
 -- The tour ----------------------------------------------------------------------------------------------------------------
@@ -535,7 +541,7 @@ function ns.GatherTour(map)
 		if not twin then chosen[#chosen + 1] = entry end
 	end
 	if not chosen[1] then
-		if W and W.Print then W.Print(L.GATHER_TOUR_NONE) end
+		W.Print(L.GATHER_TOUR_NONE)
 		return 0
 	end
 	local start = px and { wx = px, wy = py } or { wx = chosen[1].wx, wy = chosen[1].wy }
@@ -567,51 +573,37 @@ function ns.GatherTourStop()
 	else
 		ns.ClearRoute()
 	end
-	if W and W.Print then W.Print(L.GATHER_TOUR_STOPPED) end
+	W.Print(L.GATHER_TOUR_STOPPED)
 end
 
 -- A tour begun on the map given, or ended when one is going on (the atlas's button, the command).
 function ns.GatherTourToggle(map)
 	if ns.GatherTourActive() then return ns.GatherTourStop() end
-	if not map then
-		local at = Clean and Clean(Safe(C_Map.GetBestMapForUnit, "player"))
-		map = at
-	end
-	return ns.GatherTour(map)
+	return ns.GatherTour(map or Clean(Safe(C_Map.GetBestMapForUnit, "player")))
 end
 
 -- The gathering tour from a key, without the atlas: begun on the map you are on (the arrow leads from herb to herb,
--- vein to vein), ended when one goes on. Nothing to visit, or no gathering trade: said.
+-- vein to vein), ended when one goes on. Nothing to visit, no gathering trade, Wanderer Maps off: said.
 BINDING_NAME_WANDERERMAPS_GATHER = L.GATHER_TOUR
 function WandererMaps_GatherTour()
 	if not ns.ready then return end
-	local settings = ns.Settings()
-	if not (settings and settings.enabled) then return end
-	if not (ns.GatherTourActive() or ns.GatherOn()) then
-		if W and W.Print then W.Print(L.GATHER_TOUR_NONE) end
-		return
-	end
+	if not ns.On() then return ns.SayOff() end
+	if not (ns.GatherTourActive() or ns.GatherOn()) then return W.Print(L.GATHER_TOUR_NONE) end
 	ns.GatherTourToggle()
 	if ns.GatherAtlasDraw then ns.GatherAtlasDraw() end
 end
 
 -- The atlas -------------------------------------------------------------------------------------------------------------
 
--- (the rich zones were once tinted in blocks of a grid: hard-edged squares, gone; the places themselves, and the tour, show where to go)
-local function DrawCells(ui)
-	if ui.gatherPool then ui.gatherPool:ReleaseAll() end
-end
-
 -- The tour's button, on the map's corner: shown on a map with places to visit (the tour's end while one goes on).
 local function DrawButton(ui)
-	local skin = W and W.Skin
 	local view = ns.GatherView()
 	local active = ns.GatherTourActive()
-	local want = (view and view.points[1] ~= nil or active) and ns.GatherOn() and true or false
+	local want = (view and view.any or active) and ns.GatherOn() and true or false
 	local button = ui.gatherTour
 	if not button then
-		if not (want and skin and skin.SmallButton) then return end
-		button = skin.SmallButton(ui.clip, L.GATHER_TOUR, function() ns.GatherTourToggle(ns.AtlasMap()) ns.GatherAtlasDraw() end, L.GATHER_TOUR_DESC)
+		if not want then return end
+		button = W.Skin.SmallButton(ui.clip, L.GATHER_TOUR, function() ns.GatherTourToggle(ns.AtlasMap()) ns.GatherAtlasDraw() end, L.GATHER_TOUR_DESC)
 		-- (beside the zoom buttons, never over them: the row of the map's commands grows to the left with the label)
 		if ui.zoomBox then
 			button:SetPoint("RIGHT", ui.zoomBox, "LEFT", -6, 0)
@@ -624,15 +616,14 @@ local function DrawButton(ui)
 	local label = active and L.GATHER_TOUR_STOP or L.GATHER_TOUR
 	if button.wanted ~= label then
 		button.wanted = label
-		if button.SetLabel then button:SetLabel(label) else button:SetText(label) end
+		button:SetLabel(label)
 	end
 	button:SetShown(want)
 end
 
--- Drawn with the atlas's zones: the tint of the rich zones, and the tour's button.
+-- Drawn with the atlas's zones: the tour's button.
 function ns.GatherAtlasDraw()
 	local ui = ns.AtlasUI and ns.AtlasUI()
 	if not (ui and ui.world and ui.clip) then return end
-	DrawCells(ui)
 	DrawButton(ui)
 end

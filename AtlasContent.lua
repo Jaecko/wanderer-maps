@@ -10,8 +10,6 @@ local U = W and W.Util
 local Skin = W and W.Skin
 -- (the family's gold: its accents)
 local GOLD = Skin and Skin.COLORS.gold
--- (a controller in hand: the tips say its buttons, not the mouse's)
-local function UsingPad() return U.UsingPad and U.UsingPad() or false end
 local Safe, Clean = U and U.Safe, U and U.Clean
 -- (the maps the game ships but never shows, dungeon floors and caves, answered as its own: Underground.lua)
 local C_Map = ns.MapAPI or C_Map
@@ -20,18 +18,13 @@ local ItemClick = U and U.ItemClick
 
 local PIN = 22
 local NEAR, CLOSE = 1.6, 2.5 -- the zooms where the small places, then their names, come
-local MAX_RESULTS, MAX_STEPS = 7, 9
+local MAX_RESULTS, MAX_STEPS = 7, 12
 local MAX_NOTE_RESULTS = 3 -- (your notes found: a few, the places keep their room)
 local SEARCH_WIDTH, LEGEND_HEIGHT, LEGEND_GAP = 250, 26, 14
 local SEARCH_LEAST = 250 -- (the least width of the search box; it grows with the words of its hint, whatever the language)
 local TABS_HEIGHT = 34
--- (the kit's row heights and tints when this Wanderer has them; read raw: an older one simply has none)
-local KIT_ROW = Skin and rawget(Skin, "ROW")
-local JOURNAL_ROW = KIT_ROW and KIT_ROW.compact or 24
-local HOVER, CHOSEN = Skin and rawget(Skin, "HOVER") or 0.05, Skin and rawget(Skin, "CHOSEN") or 0.1
 local MAX_REWARDS, REWARD_SIZE = 12, 28
 local REWARD_ROOM = 7 * (REWARD_SIZE + 4) -- (more than seven: smaller, all on the line)
-local QUEST_TEXT_LINES = 9
 local HEADER_LEFT = 118 -- (the trail of maps, after the window's title)
 local DOT_GAP = 12
 local GRID_WIDE = 200 -- the zones' grid: cells across a map
@@ -92,7 +85,7 @@ function ns.PoiCoords(index)
 	return left, left + POI_STEP, top, top + POI_STEP
 end
 local ARROW_ICON = "Interface\\Minimap\\MinimapArrow"
-local YOU_SIZE, YOU_RING, YOU_RING_STEPS = 30, 19, 28
+local YOU_SIZE, YOU_RING = 30, 19
 
 -- What can be shown, in the panel's order: { key, word, icon, on by itself }.
 local LAYERS = {
@@ -113,7 +106,7 @@ local LAYERS = {
 }
 
 local ui
-local DrawJournal, QuestText, DrawRewards, Pushable
+local DrawJournal, QuestText, DrawRewards
 local DrawOverview, BuildList -- (the lists of quests: made in one block, they keep the file's locals few)
 local pins, chosen, query = {}, nil, ""
 local resultsPage = 0 -- (the search's page shown, from 0)
@@ -260,8 +253,7 @@ local function HabitatHere()
 end
 ns.AtlasHabitatHere = HabitatHere
 
--- The creatures your quests ask for on this map (their ids, a few): their cards in Wanderer Bestiary.
-local HUNTED_MOST = 4
+-- The creatures your quests ask for on this map (their ids): their cards in Wanderer Bestiary.
 local hunted = {}
 local function Bestiary()
 	local found = _G.WandererBestiary
@@ -285,10 +277,9 @@ local function AddQuests(list, map)
 	local quests = _G.WandererQuests
 	local marks = type(quests) == "table" and quests.Objectives and quests.Objectives(map) or {}
 	local marked, seen, turned = {}, {}, {}
-	wipe(hunted)
 	local huntedSeen = {}
 	for _, mark in ipairs(marks) do
-		if mark.unit and not huntedSeen[mark.unit] and #hunted < HUNTED_MOST then
+		if mark.unit and not huntedSeen[mark.unit] then
 			huntedSeen[mark.unit] = true
 			hunted[#hunted + 1] = mark.unit
 		end
@@ -357,7 +348,7 @@ local function AddRoute(list, map)
 		local x, y = OnThisMap(step, map)
 		if x then
 			Add(list, { kind = "step", index = number, place = step, x = x, y = y, title = step.title, step = true, current = number == route.current,
-				faded = step.done, level = 60, tip = { step.title, ns.TipLine(UsingPad() and L.ATLAS_STEP_PIN_TIP_PAD or L.ATLAS_STEP_TIP, "blue") } })
+				faded = step.done, level = 60, tip = { step.title, ns.TipLine(U.UsingPad() and L.ATLAS_STEP_PIN_TIP_PAD or L.ATLAS_STEP_TIP, "blue") } })
 		end
 	end
 end
@@ -397,10 +388,20 @@ local function AddTravel(list, map)
 	end
 end
 
+-- The dungeons' and raids' doors Wanderer Quests knows, as places of ours (it counts a map in hundredths, we from 0 to 1).
+function ns.Doors()
+	local quests, doors = _G.WandererQuests, {}
+	for _, door in ipairs(type(quests) == "table" and quests.Entrances and quests.Entrances() or {}) do
+		if door.map and door.x and door.y then
+			doors[#doors + 1] = { map = door.map, x = door.x / 100, y = door.y / 100, name = door.name, title = door.name, raid = door.raid }
+		end
+	end
+	return doors
+end
+
 local function AddDoors(list, map)
-	local quests = _G.WandererQuests
-	if not (Shown("doors") and type(quests) == "table" and quests.Entrances) then return end
-	for _, door in ipairs(quests.Entrances() or {}) do
+	if not Shown("doors") then return end
+	for _, door in ipairs(ns.Doors()) do
 		local x, y = OnThisMap(door, map)
 		if x then
 			Add(list, { kind = "door", place = door, x = x, y = y, title = door.name, file = door.raid and RAID_ICON or DOOR_ICON, raid = door.raid, level = 20, round = true,
@@ -492,7 +493,7 @@ local function AddRares(list, map)
 				if math.sqrt((point[1] - x) ^ 2 + (point[2] - y) ^ 2) > Rares.spread then wide = true end
 			end
 			local tip = { rare.name, rare.level and ns.TipLine(L.ATLAS_RARE_LEVEL:format(rare.level), "muted") or nil,
-				ns.TipLine(UsingPad() and L.ATLAS_RARE_TIP_PAD or L.ATLAS_RARE_TIP, "blue") }
+				ns.TipLine(U.UsingPad() and L.ATLAS_RARE_TIP_PAD or L.ATLAS_RARE_TIP, "blue") }
 			local place = { map = map, x = x, y = y, title = rare.name }
 			Add(list, { kind = "rare", rare = rare.id, place = place, x = x, y = y, title = rare.name, file = Rares.icon, level = 45, tip = tip })
 			if wide then
@@ -507,6 +508,7 @@ end
 
 local function Collect(map)
 	local list = {}
+	wipe(hunted)
 	zones = nil
 	-- (a creature's habitat here: its zones alone, in red)
 	local marks = HabitatMarks(map)
@@ -570,12 +572,16 @@ local function KeepPinned()
 	return true
 end
 
--- A quest chosen on the map is the one you follow: in front of Wanderer Quests' list, else kept here.
+-- A quest chosen on the map is the one you follow: in front of Wanderer Quests' list, else (without it, or its list
+-- off) kept here.
 local function FollowQuest(id)
 	local quests = _G.WandererQuests
-	if type(quests) == "table" and quests.Front then return quests.Front(id) end
-	local super, map = _G.C_SuperTrack, _G.WorldMapFrame
-	if super and super.SetSuperTrackedQuestID and not InCombatLockdown() and not (map and map:IsShown()) then
+	if type(quests) == "table" and quests.Front then
+		quests.Front(id)
+		if not quests.InFront or quests.InFront() ~= nil then return end
+	end
+	local super = _G.C_SuperTrack
+	if super and super.SetSuperTrackedQuestID and not InCombatLockdown() and not U.MapShown() then
 		Safe(super.SetSuperTrackedQuestID, id)
 	end
 	ns.follow = { id = id, game = ns.GameFocus() }
@@ -612,12 +618,7 @@ end
 -- Shift and a click on a quest: its link in the chat's box, as in the game's log (never sent: yours to send).
 local function LinkQuest(id, title)
 	if not id then return false end
-	local link = _G.GetQuestLink and Clean(Safe(_G.GetQuestLink, id))
-	if not link and C_QuestLog and C_QuestLog.GetQuestLink then link = Clean(Safe(C_QuestLog.GetQuestLink, id)) end
-	if type(link) ~= "string" or link == "" then
-		link = ("|cffffff00|Hquest:%d:-1|h[%s]|h|r"):format(id, title or QuestTitle(id) or "?")
-	end
-	return U.ChatInsert(link)
+	return U.ChatInsert(U.QuestLink(id, title or QuestTitle(id)))
 end
 
 local function PinClick(self, button)
@@ -681,24 +682,29 @@ local function DrawArc(data)
 	end
 end
 
+-- A ring drawn stroke by stroke on a frame, around the middle of anchor; strokes: { thickness, r, g, b, alpha, layer }.
+local function Ring(frame, anchor, radius, strokes)
+	local steps = 28
+	for _, stroke in ipairs(strokes) do
+		for at = 1, steps do
+			local from, to = (at - 1) / steps * 2 * math.pi, at / steps * 2 * math.pi
+			local line = frame:CreateLine(nil, "ARTWORK", nil, stroke[6])
+			line:SetThickness(stroke[1])
+			line:SetColorTexture(stroke[2], stroke[3], stroke[4], stroke[5])
+			line:SetStartPoint("CENTER", anchor, math.cos(from) * radius, math.sin(from) * radius)
+			line:SetEndPoint("CENTER", anchor, math.cos(to) * radius, math.sin(to) * radius)
+		end
+	end
+end
+
 -- The place chosen: a thin gold ring over a dark hairline, as the ring around you (read on light and dark parts of
 -- a map alike, quiet as the rest of the atlas). One for the map, set on the chosen pin.
-local RING_RADIUS, RING_STEPS = PIN / 2 + 6, 28
 local ringOn -- the pin it circles, found while the pins are drawn
 local function ChosenRing()
 	if not ui.chosenRing then
 		local ring = CreateFrame("Frame", nil, ui.overlay)
 		ring:SetSize(1, 1)
-		for _, stroke in ipairs({ { 2.6, 0, 0, 0, 0.5, 1 }, { 1.2, GOLD[1], GOLD[2], GOLD[3], 1, 2 } }) do
-			for at = 1, RING_STEPS do
-				local from, to = (at - 1) / RING_STEPS * 2 * math.pi, at / RING_STEPS * 2 * math.pi
-				local line = ring:CreateLine(nil, "ARTWORK", nil, stroke[6])
-				line:SetThickness(stroke[1])
-				line:SetColorTexture(stroke[2], stroke[3], stroke[4], stroke[5])
-				line:SetStartPoint("CENTER", ring, math.cos(from) * RING_RADIUS, math.sin(from) * RING_RADIUS)
-				line:SetEndPoint("CENTER", ring, math.cos(to) * RING_RADIUS, math.sin(to) * RING_RADIUS)
-			end
-		end
+		Ring(ring, ring, PIN / 2 + 6, { { 2.6, 0, 0, 0, 0.5, 1 }, { 1.2, GOLD[1], GOLD[2], GOLD[3], 1, 2 } })
 		ui.chosenRing = ring
 	end
 	local ring = ui.chosenRing
@@ -732,7 +738,7 @@ local function NewPin()
 	pin:SetScript("OnEnter", function(self)
 		local data = self.data
 		if data and data.enter then data.enter(self)
-		elseif data and data.tip then ns.ShowTip(self, data.tip, "ANCHOR_RIGHT") end
+		elseif data and data.tip then Skin.ShowTip(self, data.tip, "ANCHOR_RIGHT") end
 		DrawArc(data)
 	end)
 	pin:SetScript("OnLeave", function(self)
@@ -744,9 +750,45 @@ local function NewPin()
 	return pin
 end
 
+-- Whether two readings of the map speak of the same place: a pin is made again at each reading, the quest, the step or
+-- the note behind it stays; two steps may bear the same name.
+local function SamePlace(a, b)
+	if not (a and b) then return false end
+	if a == b then return true end
+	if a.kind ~= b.kind then return false end
+	if a.kind == "quest" then return a.quest == b.quest end
+	if a.kind == "step" or a.kind == "note" then return a.place == b.place end
+	return a.title == b.title and a.x == b.x and a.y == b.y
+end
+
+-- The place chosen found again after a reading: its step's number, its quest's progress now; let go once it is gone (a
+-- step or a note taken away, a quest out of your log). Its mark hidden with its layer, it stays chosen.
+function ns.AtlasKeepChosen()
+	if not chosen then return end
+	for _, data in ipairs(pins) do
+		if SamePlace(chosen, data) then
+			chosen = data
+			return
+		end
+	end
+	local gone = false
+	if chosen.kind == "quest" then
+		gone = not QuestInLog(chosen.quest)
+		chosen.done = QuestDone(chosen.quest)
+	elseif chosen.kind == "step" or chosen.kind == "note" then
+		gone = true
+		for at, place in ipairs(chosen.kind == "step" and ns.Route().steps or ns.Notes()) do
+			if place == chosen.place then
+				gone = false
+				if chosen.kind == "step" then chosen.index, chosen.faded = at, place.done end
+			end
+		end
+	end
+	if gone then chosen, autoChosen = nil, false end
+end
+
 local function Dress(pin, data)
 	local icon = pin.icon
-
 	icon:SetTexCoord(0, 1, 0, 1)
 	icon:SetDesaturated(false)
 	icon:SetVertexColor(1, 1, 1, 1)
@@ -784,7 +826,7 @@ local function Dress(pin, data)
 	end
 	if data.faded then icon:SetDesaturated(true) end
 	-- (a gathering spot: a thin dark ring behind it, so it reads on snow as well as on dark ground)
-	if data.gatherKind and not pin.ring and Skin and Skin.RoundMask then
+	if data.gatherKind and not pin.ring then
 		pin.ring = pin:CreateTexture(nil, "BACKGROUND")
 		pin.ring:SetPoint("CENTER")
 		pin.ring:SetColorTexture(0, 0, 0, ns.GATHER_RING_ALPHA or 0.55)
@@ -799,7 +841,7 @@ local function Dress(pin, data)
 	local other = data.kind == "objective" and not data.turnIn and chosen ~= nil and chosen.quest ~= nil and chosen.quest ~= data.quest
 	pin:SetAlpha(data.alpha or (data.faded and 0.65 or other and 0.35 or 1))
 	pin.number:SetText(data.step and data.index or data.count or "")
-	local isChosen = chosen ~= nil and chosen.kind == data.kind and chosen.title == data.title
+	local isChosen = SamePlace(chosen, data)
 	pin.halo:SetShown(isChosen)
 	if isChosen then ringOn = pin end
 end
@@ -944,16 +986,19 @@ function ns.AtlasPlacePins()
 	ns.AtlasRescaleZones()
 end
 
--- How wide the search box must be for its hint (about 6.5 pixels a letter, 7.5 for an accented or Cyrillic one, 12 for a wide letter of the east, and the box's margins).
-function ns.AtlasSearchWidth(hint)
+-- How wide the search box must be for its hint: its words measured, in the size chosen; not measured yet, about 6.5
+-- pixels a letter, 7.5 for an accented or Cyrillic one, 12 for a wide letter of the east, and the box's margins.
+function ns.AtlasSearchWidth(hint, measured)
 	local width = 32
+	if measured then return math.min(420, math.max(SEARCH_LEAST, math.ceil(measured + width))) end
 	for letter in (hint or ""):gmatch("[%z\1-\127\194-\244][\128-\191]*") do width = width + (#letter >= 3 and 12 or #letter == 2 and 7.5 or 6.5) end
 	return math.min(420, math.max(SEARCH_LEAST, math.ceil(width)))
 end
 
 -- The card's buttons: on one line when they fit side by side (the words are longer in some languages), else the share button
 -- goes at the right end of the line above (after "Add to route" and "Note"), else on a line of its own, the lines above
--- moved up: never over another.
+-- moved up: never over another. The block stands on the panel's foot: no line kept for buttons that are not there, and
+-- the one that takes a note or a step away goes there when the line above has no room for it.
 function ns.AtlasCardButtons()
 	local card, open, share, abandon = ui and ui.card, ui and ui.openButton, ui and ui.shareButton, ui and ui.abandonButton
 	if not (card and open and share and abandon) then return end
@@ -975,8 +1020,24 @@ function ns.AtlasCardButtons()
 		share:SetPoint("BOTTOMLEFT", 0, 34)
 		lift = 28
 	end
-	if add then add:ClearAllPoints() add:SetPoint("BOTTOMLEFT", 0, 34 + lift) end
-	if go then go:ClearAllPoints() go:SetPoint("BOTTOMLEFT", 0, 62 + lift) end
+	local foot = open:IsShown() or share:IsShown() or abandon:IsShown() or ui.planButton:IsShown()
+	local alone = not foot and remove:IsShown() and room > 0 and Wide(add) + Wide(note) + (remove:GetWidth() or 0) > room
+	local base = ((foot or alone) and 28 or 0) + lift
+	remove:ClearAllPoints()
+	if alone then remove:SetPoint("BOTTOMLEFT", 0, 6) else remove:SetPoint("LEFT", note, "RIGHT", 6, 0) end
+	add:ClearAllPoints()
+	add:SetPoint("BOTTOMLEFT", 0, 6 + base)
+	go:ClearAllPoints()
+	go:SetPoint("BOTTOMLEFT", 0, 34 + base)
+	-- (what a quest gives stays over them)
+	ui.rewards:SetPoint("BOTTOMLEFT", 0, 76 + base)
+	ui.rewards:SetPoint("BOTTOMRIGHT", 0, 76 + base)
+end
+
+-- The search box as wide as its hint, in the size of words chosen now.
+function ns.AtlasFitSearch()
+	SEARCH_WIDTH = ns.AtlasSearchWidth(L.ATLAS_SEARCH, ui.search.hint and U.Measure(ui.search.hint, "GetStringWidth", nil))
+	ui.search:SetWidth(SEARCH_WIDTH)
 end
 
 -- The labels of the pins that would lie over each other: the chosen quest's, the one under the mouse, then the most important
@@ -1042,7 +1103,7 @@ function ns.AtlasDrawPins()
 	end
 	if map then ns.AtlasPlacePins() end
 	-- (a pin under a still mouse may now carry another place: its tooltip read again)
-	if Skin.RefreshHover then Skin.RefreshHover(ui.overlay) end
+	Skin.RefreshHover(ui.overlay)
 end
 
 local function ReadPins()
@@ -1096,9 +1157,9 @@ end
 -- A quest nothing of ours knows has a disc around the one place the game gives it.
 -- Nothing is worked out twice: each quest's zones are kept by its places (a quest whose progress changes alone is
 -- worked out again), the whole surface by the map's, and the work of a first opening is spread over the frames
--- (a few things a frame, the quest chosen first) with a quick fade when it is drawn.
+-- (a few things a frame, the quest chosen first).
 local Z = { entries = {}, entryCount = 0, unions = {}, unionCount = 0, queue = {}, rowSet = nil, mapSet = nil, litKey = "",
-	rows = 20, fadeTime = 0.2, ground = {}, shapes = {}, shapeCount = 0, tick = 0, framed = 0, clock = 0, last = {}, lastCount = 0,
+	rows = 20, ground = {}, shapes = {}, shapeCount = 0, tick = 0, framed = 0, last = {}, lastCount = 0,
 	stats = { frames = 0, maxUnits = 0, maxMs = 0, computed = 0, reused = 0, drawn = 0, sampled = 0, samples = 0, sampleMs = 0, advanced = 0, advanceFound = 0 } }
 
 -- The area around one thing asked: its places (grid coordinates) linked while they are close and the group stays small,
@@ -2211,7 +2272,7 @@ function Z.DrawSteps(z)
 		end
 		ui.zoneLinesUsed = used
 		ns.AtlasRescaleZones(true)
-		Z.drawn, Z.fade, Z.build = z, 1, nil
+		Z.drawn, Z.build = z, nil
 		Z.stats.drawn = Z.stats.drawn + 1
 		Z.litKey, Z.litDirty = "", true
 		Z.Stamp()
@@ -2377,10 +2438,10 @@ function ns.AtlasLitQuest(id)
 	if ui then Z.Hover("row", id and { [id] = true } or nil) end
 end
 
--- Each frame of the atlas: a slice of the work (a few things a frame), the fade of what was just drawn.
-function ns.AtlasZonesUpdate(elapsed)
+-- Each frame of the atlas: a slice of the work (a few things a frame).
+function ns.AtlasZonesUpdate()
 	if not ui then return end
-	Z.tick, Z.framed, Z.clock = Z.tick + 1, 0, Z.clock + (elapsed or 0)
+	Z.tick, Z.framed = Z.tick + 1, 0
 	if Z.queue[1] then
 		local clock = _G.debugprofilestop
 		local started = clock and clock()
@@ -2390,7 +2451,6 @@ function ns.AtlasZonesUpdate(elapsed)
 		end
 		Z.hold = nil
 		stats.frames = stats.frames + 1
-		stats.units = units
 		if units > stats.maxUnits then stats.maxUnits = units end
 		if started then
 			local took = clock() - started
@@ -2416,7 +2476,7 @@ function ns.AtlasDrawZones()
 	end
 	Z.shown = true
 	-- (the first slice now: a small map is done at once, a big one goes on in the next frames)
-	ns.AtlasZonesUpdate(0)
+	ns.AtlasZonesUpdate()
 	Z.DrawLit()
 end
 
@@ -2471,7 +2531,7 @@ function ns.AtlasHoverZone(x, y)
 		if hoveredZone == "habitat" then return end
 		hoveredZone = "habitat"
 		local info = zones.quests.habitat
-		ns.ShowTip(ui.clip, { { info.title, Skin.COLORS.bad[1], Skin.COLORS.bad[2], Skin.COLORS.bad[3] }, ns.TipLine(L.ATLAS_HABITAT_TIP, "muted") },
+		Skin.ShowTip(ui.clip, { { info.title, Skin.COLORS.bad[1], Skin.COLORS.bad[2], Skin.COLORS.bad[3] }, ns.TipLine(L.ATLAS_HABITAT_TIP, "muted") },
 			ns.AtlasPadCursor() and "ANCHOR_RIGHT" or "ANCHOR_CURSOR")
 		return
 	end
@@ -2516,7 +2576,7 @@ function ns.AtlasHoverZone(x, y)
 	end
 	lines[#lines + 1] = ns.TipLine(L.ATLAS_QUEST_OPEN, "blue")
 	-- (the controller's cursor is not the mouse's: beside the map)
-	ns.ShowTip(ui.clip, lines, ns.AtlasPadCursor() and "ANCHOR_RIGHT" or "ANCHOR_CURSOR")
+	Skin.ShowTip(ui.clip, lines, ns.AtlasPadCursor() and "ANCHOR_RIGHT" or "ANCHOR_CURSOR")
 end
 
 
@@ -2563,16 +2623,12 @@ end
 
 -- One of your group on the atlas (the at-th shown), made the first time it is needed.
 local MEMBER_SIZE, MEMBER_FILL = 18, 13
-local ROUND_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local function Disc(member, size, layer)
 	local texture = member:CreateTexture(nil, "OVERLAY", nil, layer)
 	texture:SetSize(size, size)
 	texture:SetPoint("CENTER")
 	texture:SetColorTexture(1, 1, 1, 1)
-	local mask = member:CreateMaskTexture()
-	mask:SetTexture(ROUND_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-	mask:SetAllPoints(texture)
-	texture:AddMaskTexture(mask)
+	Skin.RoundMask(member, texture)
 	return texture
 end
 function ns.AtlasMember(at)
@@ -2679,7 +2735,7 @@ function ns.AtlasRemove(data)
 		return
 	end
 	Skin.Play("click")
-	if chosen == data then chosen = nil end
+	if SamePlace(chosen, data) then chosen, autoChosen = nil, false end
 	ns.AtlasRefresh()
 end
 
@@ -2695,13 +2751,13 @@ function ns.AtlasPlaceCard(data, pin)
 		{ text = L.ATLAS_NOTE, glyph = "star", onClick = function() if place then ns.NoteCard(place.map, place.x, place.y, data.note) end end },
 	}
 	-- (a controller: what Shift + click says with a mouse)
-	if place and U.UsingPad and U.UsingPad() and W.PadSay then
+	if place and U.UsingPad() then
 		rows[#rows + 1] = { text = L.ATLAS_SAY, glyph = "pencil", onClick = function() ns.ChatLink(place.map, place.x, place.y, title) end }
 	end
 	-- (your own step or note: a way to take it away; added at the end, a list with a hole in it would stop there)
 	if data.kind == "step" then rows[#rows + 1] = { text = L.ATLAS_REMOVE_STEP, glyph = "close", onClick = function() ns.AtlasRemove(data) end } end
 	if data.kind == "note" then rows[#rows + 1] = { text = L.ATLAS_REMOVE_NOTE, glyph = "close", onClick = function() ns.AtlasRemove(data) end } end
-	local beside = pin ~= nil and U.UsingPad and U.UsingPad()
+	local beside = pin ~= nil and U.UsingPad()
 	Skin.ActionCard(beside and pin or nil, { atCursor = not beside, title = title, rows = rows })
 end
 
@@ -2752,20 +2808,20 @@ local function ClearPanel()
 	ui.objectives:SetText("")
 	ui.about:SetText("")
 	if ui.factsHover then ui.factsHover:Hide() end
+	ui.textHover:Hide()
 	ui.chip:Set(nil)
 	ui.chip2:Set(nil)
 	for _, button in ipairs({ ui.goButton, ui.addButton, ui.noteButton, ui.removeButton, ui.openButton, ui.planButton, ui.backButton, ui.shareButton, ui.abandonButton, ui.rewards }) do button:Hide() end
 	-- (the lists of quests are put away after the drawing, only when not drawn again: hidden meanwhile, the search
 	-- you type in would lose its keyboard at each key)
 	for _, list in pairs(lists) do list.drawn = false end
-	if ui.voice then ui.voice:Hide() end
+	ui.voice:Hide()
 end
 
 -- Followed in your objectives list (the game's own watch list, Wanderer Quests' list too): a box to tick, as in the
 -- game's quest log.
 -- (the game's map open, the change waits for its closing: the box shows what was asked meanwhile)
 ns.watchAsked = {}
-ns.WhenClosed = U.WhenMapClosed or function(_, fn) fn() end
 local function Watched(id)
 	local log = C_QuestLog
 	if id ~= nil and ns.watchAsked[id] ~= nil then return ns.watchAsked[id] end
@@ -2777,7 +2833,7 @@ local function SetWatched(id, on)
 	if not (id and log) then return end
 	if on and not log.AddQuestWatch or not on and not log.RemoveQuestWatch then return end
 	ns.watchAsked[id] = on and true or false
-	ns.WhenClosed("watch" .. id, function()
+	U.WhenMapClosed("watch" .. id, function()
 		ns.watchAsked[id] = nil
 		if on then
 			Safe(log.AddQuestWatch, id)
@@ -2800,12 +2856,14 @@ end
 local function WatchBox(row, idOf)
 	local box = Skin.Check(row, "", function() return Watched(idOf()) end, function(on) SetWatched(idOf(), on) end, L.ATLAS_WATCH_TIP)
 	box:SetPoint("LEFT", 4, 0)
+	-- (the game look: the game's own box, as tall as the line leaves it)
+	if Skin.GameWindows() and box.box.SetChecked then box.box:SetSize(Skin.ROW.compact - 4, Skin.ROW.compact - 4) end
 	return box
 end
 
 -- A quest row's look: the quest chosen (its sheet beside) in a gold tint with a thin gold line on its left.
 -- (the game look: the game's own chosen and hover pictures, its own edge with them; no ground at rest, as its lists)
-local function GameLook() return Skin.GameWindows and Skin.GameWindows() end
+local function GameLook() return Skin.GameWindows() end
 -- (the panel's small title: in capitals, or written as it is in the game look, as the game's small gold titles)
 local function Kick(words) return GameLook() and words or U.Upper(words) end
 local function Paint(row, hover)
@@ -2821,9 +2879,9 @@ local function Paint(row, hover)
 	end
 	row.ground:Show()
 	if row.selected then
-		row.ground:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], CHOSEN + (hover and HOVER or 0))
+		row.ground:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], Skin.CHOSEN + (hover and Skin.HOVER or 0))
 	else
-		row.ground:SetColorTexture(1, 1, 1, 0.035 + (hover and HOVER or 0))
+		row.ground:SetColorTexture(1, 1, 1, 0.035 + (hover and Skin.HOVER or 0))
 	end
 	if row.line then row.line:SetShown(row.selected and true or false) end
 end
@@ -2869,8 +2927,9 @@ function ns.AtlasOpenQuest(id, title)
 	if not (ui and id) then return end
 	local map = QuestMapOf(id)
 	if map and map ~= ns.AtlasMap() then ns.AtlasSetMap(map) end
-	chosen = QuestOf({ quest = id }) or { kind = "quest", quest = id, title = title or QuestTitle(id) or "", done = QuestDone(id),
-		noPlace = true }
+	-- (yours: not to be replaced by the quest you follow)
+	chosen, autoChosen = QuestOf({ quest = id }) or { kind = "quest", quest = id, title = title or QuestTitle(id) or "", done = QuestDone(id),
+		noPlace = true }, false
 	sheetAsked = true
 	Skin.Play("click")
 	ns.AtlasDrawPanel()
@@ -2990,9 +3049,9 @@ local function ListRow(list, at)
 	local row = list.rows[at]
 	if row then return row end
 	row = CreateFrame("Button", nil, list.frame)
-	row:SetHeight(JOURNAL_ROW - 1)
-	row:SetPoint("TOPLEFT", 0, -SEARCH_ROOM - (at - 1) * JOURNAL_ROW)
-	row:SetPoint("TOPRIGHT", -Skin.SCROLL_WIDTH - 2, -SEARCH_ROOM - (at - 1) * JOURNAL_ROW)
+	row:SetHeight(list.row - 1)
+	row:SetPoint("TOPLEFT", 0, -SEARCH_ROOM - (at - 1) * list.row)
+	row:SetPoint("TOPRIGHT", -Skin.SCROLL_WIDTH - 2, -SEARCH_ROOM - (at - 1) * list.row)
 	row.ground = row:CreateTexture(nil, "BACKGROUND")
 	row.ground:SetAllPoints()
 	row.watch = WatchBox(row, function() return row.entry and row.entry.id end)
@@ -3002,8 +3061,6 @@ local function ListRow(list, at)
 	row.count = Skin.Text(row, "GameTooltipTextSmall", "muted")
 	row.count:SetPoint("RIGHT", -4, 0)
 	row.text = Skin.Text(row, "GameTooltipTextSmall", "text")
-	row.text:SetPoint("LEFT", row.icon, "RIGHT", 5, 0)
-	row.text:SetPoint("RIGHT", row.count, "LEFT", -4, 0)
 	row.text:SetJustifyH("LEFT")
 	row.text:SetWordWrap(false)
 	SelectLine(row)
@@ -3011,7 +3068,11 @@ local function ListRow(list, at)
 		local entry = self.entry
 		if not (entry and (entry.id or entry.unit)) then return end
 		Paint(self, true)
-		if entry.id then ns.AtlasLitQuest(entry.id) end
+		if entry.id then
+			ns.AtlasLitQuest(entry.id)
+			-- (a title cut for the room: whole under the mouse)
+			Skin.ShowTip(self, Skin.WholeTip(self.text, nil, self))
+		end
 		if entry.unit then Skin.ShowTip(self, { entry.title, L.ATLAS_BESTIARY_TIP }) end
 	end)
 	row:SetScript("OnLeave", function(self)
@@ -3022,7 +3083,7 @@ local function ListRow(list, at)
 		Skin.HideTip(self)
 	end)
 	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	row.padRight, row.padRightWord = true, L.PAD_PLACE -- (the top button: its right click, the quest's card)
+	row.padRight, row.padRightWord = true, "PLACE" -- (the top button: its right click, the quest's card)
 	row:SetScript("OnClick", function(self, button)
 		local entry = self.entry
 		if not entry then return end
@@ -3047,6 +3108,15 @@ local function FillRow(row, entry)
 	if quest then row.watch:Refresh() end
 	row.selected = (quest and entry.id == ChosenQuest()) or entry.open == true
 	row.line:SetShown(row.selected)
+	-- (a title from the line's edge, past the game look's sign on its band; a quest or a creature after its picture)
+	row.text:ClearAllPoints()
+	if entry.header then
+		row.text:SetPoint("LEFT", row, "LEFT", GameLook() and 22 or 8, 0)
+		row.text:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+	else
+		row.text:SetPoint("LEFT", row.icon, "RIGHT", 5, 0)
+		row.text:SetPoint("RIGHT", row.count, "LEFT", -4, 0)
+	end
 	if entry.header and GameLook() then
 		-- (the game look: a zone's title as the game's own quest log heads its zones, its band and gold words)
 		row.icon:Hide()
@@ -3113,7 +3183,7 @@ end
 -- What fits in a list: its own height when the game has laid it out, else what the card leaves.
 local function ListRoom(list, above)
 	local height = U.Measure(list.frame, "GetHeight", nil)
-	if not height or height < JOURNAL_ROW * 2 then height = ui.card:GetHeight() - TABS_HEIGHT - above end
+	if not height or height < list.row * 2 then height = ui.card:GetHeight() - TABS_HEIGHT - above end
 	return height
 end
 
@@ -3124,7 +3194,7 @@ local function DrawList(list, entries, above, none)
 	if list.search:GetText() ~= listQuery then list.search:SetText(listQuery) end
 	list.cross:SetShown(listQuery ~= "")
 	local kept = Filtered(entries)
-	local fits = math.max(1, math.floor((ListRoom(list, above) - SEARCH_ROOM) / JOURNAL_ROW))
+	local fits = math.max(1, math.floor((ListRoom(list, above) - SEARCH_ROOM) / list.row))
 	list.offset = math.max(0, math.min(list.offset, #kept - fits))
 	for at = 1, math.max(fits, #list.rows) do
 		local entry = at <= fits and kept[list.offset + at] or nil
@@ -3170,12 +3240,13 @@ end
 
 -- A list of quests: its search (a cross to clear it; Escape clears, then closes), its scroll, its word for nothing.
 function BuildList(frame, rows)
-	local list = { frame = frame, rows = rows, offset = 0 }
+	-- (row: a line's height, read once the kit has fitted it to the size of words chosen)
+	local list = { frame = frame, rows = rows, offset = 0, row = Skin.ROW.compact }
 	frame:EnableMouseWheel(true)
 	frame:SetScript("OnMouseWheel", function(_, delta)
 		list.offset = list.offset - delta * 2
 		ns.AtlasDrawPanel()
-		if Skin.RefreshHover then Skin.RefreshHover(list.frame) end
+		Skin.RefreshHover(list.frame)
 	end)
 	list.cross = Skin.GlyphButton(frame, "close", 10, L.ATLAS_CLEAR, function()
 		list.search:SetText("")
@@ -3201,7 +3272,7 @@ function BuildList(frame, rows)
 	list.scroll = Skin.ScrollBar(frame, function(value)
 		list.offset = math.floor(value + 0.5)
 		ns.AtlasDrawPanel()
-		if Skin.RefreshHover then Skin.RefreshHover(list.frame) end
+		Skin.RefreshHover(list.frame)
 	end)
 	list.scroll:SetPoint("TOPRIGHT", 0, -SEARCH_ROOM)
 	list.scroll:SetPoint("BOTTOMRIGHT")
@@ -3270,57 +3341,24 @@ function DrawRewards(id)
 	ui.rewards:SetShown(list[1] ~= nil or money > 0)
 end
 
-function Pushable(id)
-	local log = C_QuestLog
-	local allowed = log and log.IsPushableQuest and Clean(Safe(log.IsPushableQuest, id))
-	return allowed and Clean(Safe(IsInGroup)) and true or false
-end
-
--- (the game acts on the quest selected in its log: the one you had selected put back after)
 local function ShareQuest(id)
-	local log = C_QuestLog
-	local ok = log and log.SetSelectedQuest and QuestLogPushQuest and WithSelected(id, function() return pcall(QuestLogPushQuest) end)
-	if not ok then W.Print(L.ATLAS_REFUSED) end
-end
-
--- The items that go with a quest abandoned (the game's own question names them): their names, or nil.
-local function AbandonItems(id)
-	local log = C_QuestLog
-	if not (log and log.SetSelectedQuest and log.SetAbandonQuest and log.GetAbandonQuestItems) then return nil end
-	local list = WithSelected(id, function()
-		Safe(log.SetAbandonQuest)
-		return Safe(log.GetAbandonQuestItems)
-	end)
-	if type(list) ~= "table" then return nil end
-	local names = {}
-	for _, item in ipairs(list) do
-		item = Clean(item)
-		if item then names[#names + 1] = (U.ItemLabel(item)) end
-	end
-	return names[1] and table.concat(names, ", ") or nil
+	if not U.ShareQuest(id) then W.Print(L.ATLAS_REFUSED) end
 end
 
 local function AbandonQuest(id, title)
-	local items = AbandonItems(id)
+	local items = U.AbandonItems(id)
 	local question = L.ATLAS_ABANDON_ASK:format(title)
 	if items then question = question .. "\n" .. L.ABANDON_ITEMS:format(items) end
 	Skin.Ask(question, function()
-		local log = C_QuestLog
-		local ok = log and log.SetSelectedQuest and WithSelected(id, function()
-			return pcall(function()
-				C_QuestLog.SetAbandonQuest()
-				C_QuestLog.AbandonQuest()
-			end)
-		end)
-		if not ok then return W.Print(L.ATLAS_REFUSED) end
-		chosen = nil
+		if not U.AbandonQuest(id) then return W.Print(L.ATLAS_REFUSED) end
+		chosen, autoChosen = nil, false
 		ns.AtlasDrawPanel()
 	end)
 end
 
 -- A quest of the list, right click (the top button with a controller): where it is, then the quest's own actions,
 -- the same as on Wanderer Quests' list and window (its sheet, the way to who takes it, the chat, share, follow or
--- not, abandon); without Wanderer Quests, open, share and abandon here.
+-- not, abandon); without Wanderer Quests, the chat, share and abandon here.
 function ns.AtlasQuestCard(id, title, data, row)
 	if not id then return end
 	local rows = {}
@@ -3333,14 +3371,31 @@ function ns.AtlasQuestCard(id, title, data, row)
 	if type(shared) == "table" and shared[1] then
 		for _, entry in ipairs(shared) do rows[#rows + 1] = entry end
 	else
-		if quests and quests.Reveal then
-			rows[#rows + 1] = { text = L.ATLAS_OPEN_QUEST, glyph = "chevron", onClick = function() quests.Reveal(id) end }
+		if ns.CanOpenQuest() then
+			rows[#rows + 1] = { text = L.ATLAS_OPEN_QUEST, glyph = "chevron", onClick = function() ns.OpenQuest(id) end }
 		end
-		if Pushable(id) then rows[#rows + 1] = { text = L.ATLAS_SHARE, glyph = "plus", onClick = function() ShareQuest(id) end } end
+		rows[#rows + 1] = { text = L.ATLAS_SAY, glyph = "pencil", onClick = function() LinkQuest(id, title) end }
+		if U.CanShareQuest(id) then rows[#rows + 1] = { text = L.ATLAS_SHARE, glyph = "plus", onClick = function() ShareQuest(id) end } end
 		rows[#rows + 1] = { text = L.ATLAS_ABANDON, glyph = "close", onClick = function() AbandonQuest(id, title or "") end }
 	end
-	local beside = row ~= nil and U.UsingPad and U.UsingPad()
+	local beside = row ~= nil and U.UsingPad()
 	Skin.ActionCard(beside and row or nil, { atCursor = not beside, title = title, rows = rows })
+end
+
+-- The words of a quest take the room left between its objectives and what it gives, cut there by the game; the whole of
+-- them under the mouse. No room left for a line: over the objectives.
+function ns.AtlasFitText()
+	local words = ui.objectives:GetText() or ""
+	ui.textHover:SetShown(words ~= "")
+	if words == "" then return end
+	local low, high = ui.rewards:GetTop(), ui.about:GetBottom()
+	local tall = low and high and high - low - 14 or nil -- (the air above and under them)
+	local _, size = ui.objectives:GetFont()
+	local room = not tall or not size or tall >= size * 1.2
+	if tall and size and ui.objectives.SetMaxLines then ui.objectives:SetMaxLines(math.max(1, math.floor(tall / (size * 1.15)))) end
+	ui.objectives:SetShown(room)
+	ui.textHover:ClearAllPoints()
+	ui.textHover:SetAllPoints(room and ui.objectives or ui.about)
 end
 
 local function DrawChosen()
@@ -3358,19 +3413,17 @@ local function DrawChosen()
 		end
 		ui.about:SetText(table.concat(lines, "\n"))
 		ui.objectives:SetText(QuestText(data.quest))
-		if ui.voice then ui.voice:Refresh() end
+		ui.voice:Refresh()
 		DrawRewards(data.quest)
 		if not data.noPlace then place = { map = ns.AtlasMap(), x = data.x, y = data.y, title = data.title } end
-		local quests = _G.WandererQuests
-		ui.openButton:SetShown(type(quests) == "table" and quests.Reveal ~= nil)
+		ui.openButton:SetShown(ns.CanOpenQuest())
 		ui.shareButton:Show()
-		ui.shareButton:SetEnabled(Pushable(data.quest))
+		ui.shareButton:SetEnabled(U.CanShareQuest(data.quest))
 		ui.abandonButton:Show()
 	elseif data.kind == "giver" then
 		ui.objectives:SetText(table.concat(data.lines or {}, "\n"))
 		place = { map = ns.AtlasMap(), x = data.x, y = data.y, title = data.title }
-		local quests = _G.WandererQuests
-		ui.openButton:SetShown(data.quest ~= nil and type(quests) == "table" and quests.Reveal ~= nil)
+		ui.openButton:SetShown(data.quest ~= nil and ns.CanOpenQuest())
 	elseif data.kind == "flight" then
 		ui.chip:Set(data.known and L.ATLAS_FLIGHT_KNOWN or L.ATLAS_FLIGHT_UNKNOWN, data.known and "green" or "grey")
 	elseif data.kind == "dock" then
@@ -3396,13 +3449,14 @@ local function DrawChosen()
 		ui.addButton:Show()
 		ui.noteButton:Show()
 	end
-	-- (the buttons placed once all of them are shown or hidden)
-	ns.AtlasCardButtons()
 	-- (your own step or note: it can be taken away from here too)
 	if data.kind == "step" or data.kind == "note" then
 		ui.removeButton:SetLabel(data.kind == "step" and L.ATLAS_REMOVE_STEP or L.ATLAS_REMOVE_NOTE)
 		ui.removeButton:Show()
 	end
+	-- (the buttons placed once all of them are shown or hidden)
+	ns.AtlasCardButtons()
+	ns.AtlasFitText()
 end
 
 local DrawPanel
@@ -3446,7 +3500,7 @@ end
 function ns.AtlasPanelView() return panelView end
 -- byYou: a tab clicked (the choice let go); else the atlas opening on a view (the quest you follow kept chosen).
 function ns.AtlasSetPanel(view, byYou)
-	panelView, chosen = view, nil
+	panelView, chosen, autoChosen = view, nil, false
 	for _, list in pairs(lists) do list.offset = 0 end
 	-- (the journal asked for, by its key or its tab: the journal shows, nothing chosen over it)
 	if byYou or view ~= "map" then letGo = true else KeepPinned() end
@@ -3480,10 +3534,7 @@ local function Index()
 	index = {}
 	for _, zone in ipairs(ns.WorldZones()) do index[#index + 1] = zone end
 	for _, master in ipairs(ns.Services("flight")) do index[#index + 1] = { name = master.title, map = master.map, x = master.x, y = master.y } end
-	local quests = _G.WandererQuests
-	if type(quests) == "table" and quests.Entrances then
-		for _, door in ipairs(quests.Entrances() or {}) do index[#index + 1] = { name = door.name, map = door.map, x = door.x, y = door.y } end
-	end
+	for _, door in ipairs(ns.Doors()) do index[#index + 1] = door end
 	return index
 end
 
@@ -3525,8 +3576,11 @@ local function DrawResults()
 	-- back to the first; nothing found: said there, nothing to click)
 	local none = query ~= "" and not list[1]
 	local paged = more > 0 or resultsPage > 0
+	local ground = ui.resultsGround
+	ground:SetShown(query ~= "")
+	ground:SetSize(SEARCH_WIDTH, (#list + ((paged or none) and 1 or 0)) * 23 + 1)
 	if (paged or none) and not ui.resultsMore then
-		ui.resultsMore = Skin.SmallButton(ui.side, "", function()
+		ui.resultsMore = Skin.SmallButton(ground, "", function()
 			resultsPage = resultsPage + 1
 			DrawResults()
 		end, function() return L.SEARCH_MORE_TIP end, 22)
@@ -3538,7 +3592,7 @@ local function DrawResults()
 			ui.resultsMore:EnableMouse(paged)
 			ui.resultsMore.padIgnored = not paged
 			ui.resultsMore:ClearAllPoints()
-			ui.resultsMore:SetPoint("TOPLEFT", ui.search, "BOTTOMLEFT", 0, -2 - #list * 23)
+			ui.resultsMore:SetPoint("TOPLEFT", ground, "TOPLEFT", 0, -1 - #list * 23)
 			ui.resultsMore:SetLabel(Skin.Colorize(none and L.SEARCH_NOTHING or (more > 0 and "+" .. more or "<"), paged and "label" or "muted"))
 			ui.resultsMore:SetWidth(SEARCH_WIDTH)
 		end
@@ -3548,22 +3602,19 @@ local function DrawResults()
 		local place = list[at]
 		local row = ui.results[at]
 		if place and not row then
-			row = Skin.SmallButton(ui.side, "", function(self)
-				local found = self.place
-				ns.AtlasShow(found.map, found.x, found.y)
-				-- (a point typed: followed, or one more step with Ctrl, a link with Shift, as every place)
-				if found.point then ns.PlaceClick({ map = found.map, x = found.x, y = found.y }, nil, true) end
-			end, nil, 22)
-			row:SetPoint("TOPLEFT", ui.search, "BOTTOMLEFT", 0, -2 - (at - 1) * 23)
+			row = Skin.CardRow(ground)
+			row.text:SetPoint("LEFT", row, "LEFT", 8, 0)
+			row:SetPoint("TOPLEFT", ground, "TOPLEFT", 0, -1 - (at - 1) * 23)
+			row:SetPoint("RIGHT", ground, "RIGHT", 0, 0)
 			ui.results[at] = row
 		end
 		if row then
-			row:SetShown(place ~= nil)
-			if place then
-				row.place = place
-				row:SetLabel(place.name)
-				row:SetWidth(SEARCH_WIDTH)
-			end
+			row.place = place
+			row:Set(place and { text = place.name, glyph = false, onClick = function()
+				ns.AtlasShow(place.map, place.x, place.y)
+				-- (a point typed: followed, or one more step with Ctrl, a link with Shift, as every place)
+				if place.point then ns.PlaceClick({ map = place.map, x = place.x, y = place.y }, nil, true) end
+			end } or nil)
 		end
 	end
 end
@@ -3673,16 +3724,6 @@ end
 
 -- The route, along the bottom -------------------------------------------------------------------------------------------
 
--- (cut by letters: never inside an accented one)
-local function Short(words, most)
-	local letters = 0
-	for at in words:gmatch("()[^\128-\191]") do
-		letters = letters + 1
-		if letters > most then return words:sub(1, at - 1) .. ".." end
-	end
-	return words
-end
-
 -- A step dragged along the route: taken with the left button held, it follows the mouse (a copy of its chip), a
 -- gold mark shows where it would go between two steps, it is put there when let go. The step itself fades in its
 -- place meanwhile; dropped where it was, or the mouse let go off the route, nothing moves.
@@ -3790,8 +3831,8 @@ ns.AtlasDropPlace = DropPlace
 local function DrawStrip()
 	local route = ns.Route()
 	ui.stepRows = ui.stepRows or {}
-	-- (a long route: nine steps shown at a time, the one followed always among them, two done ones before it; the
-	-- others by the two arrows, each saying how many steps it hides, a page at a time)
+	-- (a long route: as many steps as the width holds, MAX_STEPS at most, the one followed always among them, two done
+	-- ones before it; the others by the two arrows, each saying how many steps it hides, a page at a time)
 	local count = #route.steps
 	if ui.stripCurrent ~= route.current then ui.stripFirst, ui.stripCurrent = nil, route.current end
 	local first = ui.stripFirst and math.max(1, math.min(ui.stripFirst, count))
@@ -3809,7 +3850,9 @@ local function DrawStrip()
 				if self.draggedAt and GetTime() - self.draggedAt < 0.3 then return end
 				if button == "RightButton" then return ns.RemoveStep(self.index) end
 				ns.AtlasShow(self.step.map, self.step.x, self.step.y)
-			end, function() return UsingPad() and L.ATLAS_STEP_TIP_PAD or L.ATLAS_STEP_TIP end, 26)
+			end, function(self)
+				return { self.step and self.step.title or "", ns.TipLine(U.UsingPad() and L.ATLAS_STEP_TIP_PAD or L.ATLAS_STEP_TIP, "blue") }
+			end, 26)
 			row:RegisterForDrag("LeftButton")
 			row:SetScript("OnDragStart", DragStart)
 			row:SetScript("OnDragStop", DragStop)
@@ -3820,7 +3863,7 @@ local function DrawStrip()
 		end
 		if row and step then
 			row.step, row.index = step, at
-			row.label = (at == route.current and Skin.Colorize(at, "gold") or at) .. "  " .. Short(step.title, 22)
+			row.label = (at == route.current and Skin.Colorize(at, "gold") or at) .. "  " .. U.Short(step.title, 22)
 			row:SetLabel(row.label)
 		end
 	end
@@ -3851,8 +3894,9 @@ local function DrawStrip()
 	ui.stripNext:SetLabel(math.max(0, count - first + 1) .. " >")
 	local shown = Lay(room)
 	if first > 1 or first + shown - 1 < count then
-		-- (steps hidden: the arrows' room kept, the steps laid out again in what is left)
-		shown = Lay(room - (ui.stripPrev:GetWidth() or 0) - (ui.stripNext:GetWidth() or 0) - 20)
+		-- (steps hidden: the arrows' room kept, the steps laid out again in what is left; none before the first page)
+		local prev = first > 1 and (ui.stripPrev:GetWidth() or 0) + 10 or 0
+		shown = Lay(room - prev - (ui.stripNext:GetWidth() or 0) - 10)
 	end
 	local before, after = first - 1, math.max(0, count - (first + shown - 1))
 	ui.stripFirstNow, ui.stripShown = first, math.max(1, shown)
@@ -3865,7 +3909,7 @@ local function DrawStrip()
 	if before > 0 then ui.stripPrev:SetLabel("< " .. before) end
 	if after > 0 then ui.stripNext:SetLabel(after .. " >") end
 	local any = route.steps[1] ~= nil
-	ui.stripEmpty:SetText(UsingPad() and L.ATLAS_ROUTE_EMPTY_PAD or L.ATLAS_ROUTE_EMPTY)
+	ui.stripEmpty:SetText(U.UsingPad() and L.ATLAS_ROUTE_EMPTY_PAD or L.ATLAS_ROUTE_EMPTY)
 	ui.stripEmpty:SetShown(not any)
 	ui.stripClear:SetShown(any)
 end
@@ -3949,7 +3993,7 @@ local function DrawTrail(map, info)
 	end
 	-- (the game look: the maps around in gold, the one shown in white; Wanderer's: around in the label's color, shown
 	-- in gold)
-	local game = Skin.GameWindows and Skin.GameWindows()
+	local game = GameLook()
 	local around, shown = game and "gold" or "label", game and "text" or "gold"
 	local previous
 	local before = 0 -- (the width taken by the crumbs and chevrons before this one)
@@ -4009,7 +4053,7 @@ end
 function ns.AtlasRefresh()
 	if not ui then return end
 	ReadPins()
-	if chosen and chosen.kind == "quest" and not QuestInLog(chosen.quest) then chosen = nil end
+	ns.AtlasKeepChosen()
 	ns.AtlasDrawPins()
 	ns.AtlasDrawPanel()
 	ns.AtlasDrawZones()
@@ -4076,7 +4120,7 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	-- The heading: where you are looking, as a trail of the maps around it (each a click away), the quiet actions.
 	-- (the game look: the trail and the actions on one line under the game's bar, level with the cog; its title in
 	-- the bar, the trail from the window's edge)
-	local gameLine = Skin.GameWindows and Skin.GameWindows()
+	local gameLine = GameLook()
 	ui.trail = CreateFrame("Frame", nil, window)
 	ui.trail:SetSize(1, 20)
 	ui.trail:SetPoint("TOPLEFT", window, "TOPLEFT", margin + (gameLine and 0 or HEADER_LEFT), gameLine and -4 or (-margin - 8))
@@ -4114,9 +4158,17 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 		resultsPage = 0
 		DrawResults()
 	end })
-	SEARCH_WIDTH = ns.AtlasSearchWidth(L.ATLAS_SEARCH)
 	ui.search:SetPoint("TOPLEFT", 8, -8)
-	ui.search:SetWidth(SEARCH_WIDTH)
+	ns.AtlasFitSearch()
+	-- (what it finds: over the map, on a ground of its own)
+	ui.resultsGround = CreateFrame("Frame", nil, side)
+	ui.resultsGround:SetPoint("TOPLEFT", ui.search, "BOTTOMLEFT", 0, -2)
+	ui.resultsGround:EnableMouse(true)
+	local resultsTint = ui.resultsGround:CreateTexture(nil, "BACKGROUND")
+	resultsTint:SetAllPoints()
+	if gameLine then resultsTint:SetColorTexture(0, 0, 0, 0.85) else resultsTint:SetColorTexture(0.05, 0.08, 0.13, 0.95) end
+	Skin.Edges(ui.resultsGround, Skin.RGB("gold", 0.3))
+	ui.resultsGround:Hide()
 	BuildLayers(side)
 
 	-- On the right: one place at a time.
@@ -4129,7 +4181,7 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	ui.tabs = Skin.Tabs(card, { { "map", L.ATLAS_TAB_MAP }, { "journal", L.ATLAS_TAB_JOURNAL } }, function(view) ns.AtlasSetPanel(view, true) end)
 	ui.tabs:SetPoint("TOPLEFT", 0, 0)
 	-- (the game look: the game's tabs stand on its divider, the panel's page under it)
-	if Skin.GameWindows and Skin.GameWindows() then
+	if gameLine then
 		local base = Skin.Rule(card)
 		base:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -30)
 		base:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, -30)
@@ -4153,11 +4205,9 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	ui.chip, ui.chip2 = Skin.Chip(card), Skin.Chip(card)
 	ui.chip:SetPoint("TOPLEFT", ui.placeTitle, "BOTTOMLEFT", 0, -6)
 	ui.chip2:SetPoint("LEFT", ui.chip, "RIGHT", 5, 0)
-	-- Spoken reads the quest aloud (a core that has the button: Wanderer 1.4.125; nothing before it)
-	if Skin.SpokenButton then
-		ui.voice = Skin.SpokenButton(card, function() return chosen and chosen.kind == "quest" and chosen.quest or nil end, 16)
-		ui.voice:SetPoint("TOPRIGHT", ui.placeTitle, "BOTTOMRIGHT", 0, -3)
-	end
+	-- Spoken reads the quest aloud
+	ui.voice = Skin.SpokenButton(card, function() return ChosenQuest() end, 16)
+	ui.voice:SetPoint("TOPRIGHT", ui.placeTitle, "BOTTOMRIGHT", 0, -3)
 	ui.about = Skin.Text(card, "GameTooltipTextSmall", "soft")
 	ui.about:SetPoint("TOPLEFT", ui.placeTitle, "BOTTOMLEFT", 0, -27)
 	ui.about:SetWidth(rightWidth)
@@ -4166,11 +4216,20 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	ui.objectives:SetPoint("TOPLEFT", ui.about, "BOTTOMLEFT", 0, -6)
 	ui.objectives:SetWidth(rightWidth)
 	ui.objectives:SetJustifyH("LEFT")
-	if ui.objectives.SetMaxLines then ui.objectives:SetMaxLines(QUEST_TEXT_LINES) end
+	ui.objectives:SetJustifyV("TOP")
 	ui.rewards = CreateFrame("Frame", nil, card)
 	ui.rewards:SetPoint("BOTTOMLEFT", 0, 104)
 	ui.rewards:SetPoint("BOTTOMRIGHT", 0, 104)
 	ui.rewards:SetHeight(REWARD_SIZE)
+	ui.objectives:SetPoint("BOTTOMLEFT", ui.rewards, "TOPLEFT", 0, 8)
+	ui.textHover = CreateFrame("Frame", nil, card)
+	ui.textHover:EnableMouse(true)
+	ui.textHover.padTip = true -- (a controller stops on it to read it)
+	Skin.Tooltip(ui.textHover, function()
+		if ui.objectives:IsShown() and not (ui.objectives.IsTruncated and ui.objectives:IsTruncated()) then return nil end
+		return { chosen and chosen.title or "", { ui.objectives:GetText() or "", Skin.RGB("text") } }
+	end, "ANCHOR_LEFT")
+	ui.textHover:Hide()
 	ui.rewardIcons = {}
 	ui.rewardMoney = Skin.Text(ui.rewards, "GameTooltipTextSmall", "text")
 	ui.rewardMoney:SetPoint("RIGHT")
@@ -4180,7 +4239,7 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	ui.journal:SetPoint("BOTTOMRIGHT")
 	ui.journalRows = {}
 	lists.journal = BuildList(ui.journal, ui.journalRows)
-	ui.journalScroll, ui.journalEmpty = lists.journal.scroll, lists.journal.empty
+	ui.journalEmpty = lists.journal.empty
 	ui.listTop = CreateFrame("Frame", nil, card)
 	ui.listTop:SetHeight(1)
 	ui.listTop:SetPoint("TOPLEFT", ui.placeTitle, "BOTTOMLEFT", 0, -52)
@@ -4205,8 +4264,7 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	ui.removeButton:SetPoint("LEFT", ui.noteButton, "RIGHT", 6, 0)
 	ui.removeButton:Hide()
 	ui.openButton = Skin.SmallButton(card, L.ATLAS_OPEN_QUEST, function()
-		local quests = _G.WandererQuests
-		if chosen and chosen.quest and type(quests) == "table" and quests.Reveal then quests.Reveal(chosen.quest) end
+		if chosen then ns.OpenQuest(chosen.quest) end
 	end, L.ATLAS_OPEN_QUEST_DESC)
 	ui.openButton:SetPoint("BOTTOMLEFT", 0, 6)
 	ui.planButton = Skin.SmallButton(card, L.ATLAS_DUNGEON_PLAN, function(self)
@@ -4236,7 +4294,9 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	ui.stripClear:SetPoint("RIGHT")
 	-- (the arrows of a long route: the steps hidden before, after; a page's jump, never past the ends)
 	ui.stripPrev = Skin.SmallButton(ui.strip, "<", function()
-		ui.stripFirst = math.max(1, (ui.stripFirstNow or 1) - (ui.stripShown or 1))
+		-- (the first page holds a step more, without this arrow: two steps from it, it is that page)
+		local back = (ui.stripFirstNow or 1) - (ui.stripShown or 1)
+		ui.stripFirst = back > 2 and back or 1
 		DrawStrip()
 	end, function() return L.ATLAS_STEPS_MORE end, 26)
 	ui.stripNext = Skin.SmallButton(ui.strip, ">", function()
@@ -4267,7 +4327,7 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	ui.coords:SetPoint("LEFT")
 	local help = Skin.Help(window, L.ATLAS_HELP, "HEADING")
 	-- (a controller: its own keys, not the mouse's)
-	if help then help:HookScript("OnEnter", function(self) if UsingPad() then Skin.ShowTip(self, L.ATLAS_HELP_PAD, "ANCHOR_BOTTOM") end end) end
+	if help then help:HookScript("OnEnter", function(self) if U.UsingPad() then Skin.ShowTip(self, L.ATLAS_HELP_PAD, "ANCHOR_BOTTOM") end end) end
 
 	ui.glow = ui.world:CreateTexture(nil, "ARTWORK", nil, 2)
 	ui.glow:SetBlendMode("ADD")
@@ -4285,16 +4345,7 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	-- You, at a glance: one thin golden circle around the arrow, a darker line under it for any map behind.
 	ui.youRing = CreateFrame("Frame", nil, marks)
 	ui.youRing:SetAllPoints()
-	for _, stroke in ipairs({ { 3, 0, 0, 0, 0.55, 1 }, { 1.4, GOLD[1], GOLD[2], GOLD[3], 1, 2 } }) do
-		for at = 1, YOU_RING_STEPS do
-			local from, to = (at - 1) / YOU_RING_STEPS * 2 * math.pi, at / YOU_RING_STEPS * 2 * math.pi
-			local line = ui.youRing:CreateLine(nil, "ARTWORK", nil, stroke[6])
-			line:SetThickness(stroke[1])
-			line:SetColorTexture(stroke[2], stroke[3], stroke[4], stroke[5])
-			line:SetStartPoint("CENTER", ui.you, math.cos(from) * YOU_RING, math.sin(from) * YOU_RING)
-			line:SetEndPoint("CENTER", ui.you, math.cos(to) * YOU_RING, math.sin(to) * YOU_RING)
-		end
-	end
+	Ring(ui.youRing, ui.you, YOU_RING, { { 3, 0, 0, 0, 0.55, 1 }, { 1.4, GOLD[1], GOLD[2], GOLD[3], 1, 2 } })
 	-- The group: made as they come (a raid has up to 39 others), each a disc in its class colour on a dark edge,
 	-- its name under the mouse.
 	ui.party = {}
@@ -4319,9 +4370,12 @@ end
 -- never kept (nothing proves yet that the game answers with the atlas closed): the dump says what came of it.
 function Z.Now() return _G.GetTime and _G.GetTime() or 0 end
 
+function Z.AdvanceOn()
+	return ns.On() and ns.Settings().atlas and true or false
+end
+
 function Z.AdvanceWanted()
-	local settings = ns.Settings and ns.Settings()
-	if not (settings and settings.enabled and settings.atlas) then return false end
+	if not Z.AdvanceOn() then return false end
 	if InCombatLockdown() or (UnitOnTaxi and UnitOnTaxi("player")) or Z.loading then return false end
 	local window = ns.AtlasFrame and ns.AtlasFrame()
 	return not (window and window:IsShown())
@@ -4346,11 +4400,9 @@ function Z.AdvanceList()
 	end
 	local list = {}
 	for _, map in ipairs(maps) do
-		local layers = not Far(map) and Safe(C_Map.GetMapArtLayers, map)
-		local layer = type(layers) == "table" and layers[1]
-		local wide, tall = layer and Clean(layer.layerWidth), layer and Clean(layer.layerHeight)
-		if wide and tall and wide > 0 then
-			local columns, rows = GRID_WIDE, math.max(1, math.floor(GRID_WIDE * tall / wide + 0.5))
+		local columns, rows
+		if not Far(map) then columns, rows = Z.GridOf(map) end
+		if columns then
 			for _, quest in ipairs(QuestsOn(map)) do
 				if not quest.done then
 					list[#list + 1] = { quest = quest.id, wide = columns, tall = rows,
@@ -4365,6 +4417,8 @@ end
 -- A frame of the driver: a slice of the work, stopped at once when the game says so.
 function Z.AdvanceStep()
 	local advance = Z.advance
+	-- (the atlas turned off meanwhile: nothing more asked, no frame spent)
+	if not Z.AdvanceOn() then advance.dirty, advance.list, advance.queue = nil, nil, {} end
 	if not (advance.dirty or advance.list) then
 		if Z.driver then Z.driver:SetScript("OnUpdate", nil) end
 		return
@@ -4413,8 +4467,9 @@ function Z.AdvanceEvent(event)
 	elseif event == "LOADING_SCREEN_DISABLED" then
 		Z.loading = nil
 	end
+	if not Z.AdvanceOn() then return end
 	Z.advance.dirty, Z.advance.at = true, Z.Now() + (event == "PLAYER_ENTERING_WORLD" and 6 or 3)
-	if Z.driver then Z.driver:SetScript("OnUpdate", function() Z.AdvanceStep() end) end
+	if Z.driver then Z.driver:SetScript("OnUpdate", Z.AdvanceStep) end
 end
 ns.AtlasAdvanceEvent, ns.AtlasAdvanceStep = Z.AdvanceEvent, Z.AdvanceStep
 

@@ -121,8 +121,7 @@ local function FromHandyNotes(list, map)
 		if type(handler) == "table" and type(handler.GetNodes2) == "function" and enabled[name] then names[#names + 1] = name end
 	end
 	table.sort(names, function(a, b) return tostring(a) < tostring(b) end)
-	local stub = rawget(_G, "LibStub")
-	local hbd = stub and stub("HereBeDragons-2.0", true)
+	local hbd = U.Library("HereBeDragons-2.0")
 	for _, name in ipairs(names) do
 		local handler = hn.plugins[name]
 		local ok, iter, state, key = pcall(handler.GetNodes2, handler, map, false)
@@ -135,12 +134,10 @@ local function FromHandyNotes(list, map)
 				local from = type(uiMapID) == "number" and uiMapID or map
 				-- (a mark of another map, a continent's plugin: carried onto this one)
 				if from ~= map then
+					local okMove, mx, my
+					if x and hbd and hbd.TranslateZoneCoordinates then okMove, mx, my = pcall(hbd.TranslateZoneCoordinates, hbd, x, y, from, map) end
 					x, y = nil, nil
-					if hbd and hbd.TranslateZoneCoordinates then
-						local okFrom, fx, fy = pcall(hn.getXY, hn, coord)
-						local okMove, mx, my = pcall(hbd.TranslateZoneCoordinates, hbd, fx, fy, from, map)
-						if okFrom and okMove then x, y = mx, my end
-					end
+					if okMove then x, y = mx, my end
 				end
 				if not InBounds(x, y) then
 					room = room - 1
@@ -180,10 +177,8 @@ end
 -- When either changes its marks the atlas draws them again (soon: a burst of changes makes one look).
 local soon
 local function Changed()
-	if not soon then
-		soon = U and U.Debounce and U.Debounce(0.5, function() if ns.AtlasOthersChanged then ns.AtlasOthersChanged() end end)
-	end
-	if soon then soon() elseif ns.AtlasOthersChanged then ns.AtlasOthersChanged() end
+	soon = soon or U.Debounce(0.5, function() if ns.AtlasOthersChanged then ns.AtlasOthersChanged() end end)
+	soon()
 end
 
 local MESSAGES = { "GatherMate2NodeAdded", "GatherMate2NodeDeleted", "GatherMate2ConfigChanged", "GatherMate2DataImport",
@@ -192,10 +187,8 @@ local listener, listening = {}, false
 -- Their own messages (through AceEvent, which they use to tell the game's map): looked for once they are loaded.
 function ns.OthersListen()
 	if listening or not ns.OthersAvailable() then return end
-	local stub = rawget(_G, "LibStub")
-	local ace = stub and stub("AceEvent-3.0", true)
+	local ace = U.Library("AceEvent-3.0")
 	if not (ace and type(ace.RegisterMessage) == "function") then return end
 	listening = true
 	for _, message in ipairs(MESSAGES) do pcall(ace.RegisterMessage, listener, message, Changed) end
 end
-ns.OthersChanged = Changed

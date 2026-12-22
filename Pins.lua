@@ -92,7 +92,7 @@ function WandererMapsPinMixin:OnMouseEnter()
 	local data = self.data
 	if not data then return end
 	if data.kind == "group" then
-		return ns.ShowTip(self, { U.MapName(data.zone) or "", ns.TipLine(L.GROUP_COUNT:format(data.count)),
+		return Skin.ShowTip(self, { U.MapName(data.zone) or "", ns.TipLine(L.GROUP_COUNT:format(data.count)),
 			ns.TipLine(L.GROUP_TIP, "blue") })
 	end
 	local lines = { data.kind == "step" and ns.StepWords(data.place) or data.place.title }
@@ -103,13 +103,13 @@ function WandererMapsPinMixin:OnMouseEnter()
 		if data.place.icon then lines[3] = ns.TipLine(L[ns.NoteIconSpec(data.place.icon).word] or "", "soft") end
 	end
 	-- (a controller has no Shift or Ctrl: its own words)
-	local pad = U.UsingPad and U.UsingPad()
+	local pad = U.UsingPad()
 	lines[#lines + 1] = ns.TipLine(data.kind == "step" and (pad and L.PIN_TIP_PAD or L.PIN_TIP) or (pad and L.NOTE_PIN_TIP_PAD or L.NOTE_PIN_TIP), "blue")
-	ns.ShowTip(self, lines)
+	Skin.ShowTip(self, lines)
 end
 
 function WandererMapsPinMixin:OnMouseLeave()
-	ns.HideTip(self)
+	Skin.HideTip(self)
 end
 
 -- A click on a pin (whichever way the engine passes it on: once).
@@ -249,13 +249,11 @@ end
 -- world's), small dots, and a zone holding GROUP_AT or more of them: one pin with their count, a click opens it.
 
 local GROUP_AT = 5
-local CONTINENT = Enum and Enum.UIMapType and Enum.UIMapType.Continent or 2
 
 -- A map seen from far out: a continent's or wider.
 function ns.FarMap(map)
-	local info = C_Map and C_Map.GetMapInfo and Safe(C_Map.GetMapInfo, map)
-	local kind = type(info) == "table" and Clean(info.mapType)
-	return type(kind) == "number" and kind <= CONTINENT or false
+	local kind = U.MapKind(map)
+	return type(kind) == "number" and kind <= U.MAP_TYPES.continent or false
 end
 
 -- A place on the map shown, only when it falls inside it (a place of another zone gives numbers outside: not here).

@@ -45,7 +45,7 @@ end
 -- The share of the minimap's radius that shows (the core's soft mask hides the rim; 1 with the game's own mask) and
 -- the shape the game announces (square: a square is the limit).
 local function Visible()
-	local share = U and U.MinimapVisible and tonumber(U.MinimapVisible()) or 1
+	local share = tonumber(U.MinimapVisible()) or 1
 	return math.max(0.1, math.min(1, share))
 end
 
@@ -218,7 +218,7 @@ local function Pin(index)
 	pin:SetSize(PIN, PIN)
 	pin.icon = pin:CreateTexture(nil, "ARTWORK")
 	pin.icon:SetAllPoints()
-	pin.number = pin:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	pin.number = W.Skin.ScreenText(pin, "GameFontNormalSmall", "text")
 	pin.number:SetPoint("CENTER", pin, "CENTER", 0, 1)
 	pins[index] = pin
 	return pin
@@ -534,8 +534,7 @@ end
 function ns.InitMinimap()
 	if not Minimap then return end
 	-- (HereBeDragons-Pins, loaded by Libs/embeds.xml; missing: the pins are placed by hand)
-	local stub = rawget(_G, "LibStub")
-	HBD = stub and stub("HereBeDragons-Pins-2.0", true) or nil
+	HBD = U.Library("HereBeDragons-Pins-2.0")
 	if HBD and not (HBD.AddMinimapIconWorld and HBD.RemoveMinimapIcon and HBD.RemoveAllMinimapIcons and HBD.IsMinimapIconOnEdge) then HBD = nil end
 	overlay = CreateFrame("Frame", "WandererMapsMinimap", Minimap)
 	overlay:SetAllPoints()

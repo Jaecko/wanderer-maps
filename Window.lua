@@ -40,7 +40,7 @@ end
 
 local function Entries()
 	local entries = {}
-	local pad = U.UsingPad and U.UsingPad()
+	local pad = U.UsingPad()
 	if tab == "route" then
 		local route = ns.Route()
 		for index, step in ipairs(route.steps) do
@@ -79,9 +79,13 @@ local function More(entry, owner)
 end
 
 -- The nearest services: a button for each kind known on your continent, side by side after the label, going to a new
--- line when the width is full (none: a word on them). Gives the height taken.
+-- line when the width is full (none: a word on them, on two lines in a narrow window). Gives the height taken.
 local function PlaceNearest(width)
 	local left = U.Measure(nearest.label, "GetStringWidth", 60) + 6
+	if nearest.empty:IsShown() then
+		nearest.empty:SetWidth(math.max(60, width - left))
+		return math.max(20, 4 + math.ceil(U.Measure(nearest.empty, "GetStringHeight", 12)))
+	end
 	local line = Skin.Flow(nearest, nearest.list, left, 0, math.max(60, width - left), 4, 8)
 	return math.max(20, line)
 end
@@ -137,7 +141,7 @@ local function Draw()
 			row:Fill(nil)
 		end
 	end
-	local pad = U.UsingPad and U.UsingPad()
+	local pad = U.UsingPad()
 	if tab == "route" then list.empty:SetText(pad and L.ROUTE_EMPTY_PAD or L.ROUTE_EMPTY)
 	else list.empty:SetText(pad and L.NOTES_EMPTY_PAD or L.NOTES_EMPTY) end
 	list.empty:SetShown(#entries == 0)
@@ -174,7 +178,7 @@ end
 -- Its first height: the heading, the tabs, ten rows, the nearest places on a line, the foot.
 local function FirstHeight()
 	local margin = Skin.Margin() + 8
-	local head = Skin.GameWindows and Skin.GameWindows() and GAME_LINE or margin + 30
+	local head = Skin.GameWindows() and GAME_LINE or margin + 30
 	return margin + head + 30 + 10 + 18 + ROWS * Skin.ROW.normal + NEAREST_GAP + 20 + 8 + FOOT + margin
 end
 
@@ -183,7 +187,7 @@ local function Build(self)
 	window = self
 	tabs = Skin.Tabs(self, { { "route", L.TAB_ROUTE }, { "notes", L.TAB_NOTES } }, ShowTab)
 	-- (the game look: the heading in the game's bar, the tabs on the top line standing on the game's divider)
-	local game = Skin.GameWindows and Skin.GameWindows()
+	local game = Skin.GameWindows()
 	self.head = game and GAME_LINE or margin + 30
 	if game then
 		tabs:SetPoint("TOPLEFT", self, "TOPLEFT", margin, -GAME_LINE)
@@ -253,16 +257,13 @@ local function Build(self)
 	nearest.label:SetPoint("TOPLEFT", 0, -4)
 	nearest.label:SetText(L.NEAREST)
 	nearest.empty = Skin.Text(nearest, "GameTooltipTextSmall", "muted")
-	nearest.empty:SetPoint("LEFT", nearest.label, "RIGHT", 6, 0)
-	nearest.empty:SetPoint("RIGHT", nearest, "RIGHT", 0, 0)
-	nearest.empty:SetJustifyH("LEFT")
-	if nearest.empty.SetWordWrap then nearest.empty:SetWordWrap(false) end
+	nearest.empty:SetPoint("TOPLEFT", nearest.label, "TOPRIGHT", 6, 0)
 	nearest.empty:SetText(L.NEAREST_NONE)
 	nearest.buttons, nearest.list = {}, {}
 	for _, kind in ipairs(ns.NEAREST_ORDER) do
 		local spec = ns.SERVICE_KINDS[kind]
 		local button = Skin.SmallButton(nearest, "|T" .. spec.file .. ":14:14|t " .. L[spec.word], function(pressed)
-			if pressed.place then ns.PlaceClick(pressed.place) end
+			if pressed.place then ns.PlaceClick(pressed.place, nil, true) end
 		end, function(shown)
 			if not shown.place then return nil end
 			return { shown.place.title, (U.MapName(shown.place.map) or "") .. U.SEPARATOR .. L.DISTANCE:format(math.floor(shown.distance + 0.5)),
@@ -312,9 +313,8 @@ end
 
 -- Maps off: said, no window (a route drawn with nothing behind it reads as a bug); an open window can still be closed.
 local function Off()
-	local settings = ns.Settings()
-	if settings and settings.enabled then return false end
-	W.Print(L.EXT_TURNED_OFF:format(L.ADDON))
+	if ns.On() then return false end
+	ns.SayOff()
 	return true
 end
 
@@ -331,6 +331,23 @@ function ns.Open()
 	window:Open()
 end
 
+-- The atlas asked for by a command or a key, the same: Maps off, said; an open one can still be closed.
+function ns.AtlasAsked(view)
+	local atlas = ns.AtlasFrame()
+	if not (atlas and atlas:IsShown()) and Off() then return end
+	ns.AtlasToggle(view)
+end
+
+-- Turned on or off (Wanderer Maps, or Wanderer with it): what runs without the window starts or stops, the way is
+-- planned from where you stand now, a window open closes.
+local function Switched()
+	ns.RefreshFlightNotice()
+	ns.RefreshFlightLine()
+	if ns.On() then return ns.Replan() end
+	if window and window:IsShown() then window:Close() end
+	ns.Changed()
+end
+
 -- Init -----------------------------------------------------------------------------------------------------
 
 BINDING_HEADER_WANDERERMAPS = "Wanderer Maps"
@@ -343,7 +360,7 @@ function WandererMaps_Here() if ns.ready and not Off() then NoteHere() end end
 
 -- A quest taken or handed in (Wanderer Quests' steps): its steps ticked, quietly (Shift held: left as they are).
 local function QuestDone(event, ...)
-	if U.IsSkipping and U.IsSkipping() then return end
+	if U.IsSkipping() then return end
 	local first, second = ...
 	local id = tonumber(second) or tonumber(first)
 	if event == "QUEST_TURNED_IN" then
@@ -355,8 +372,8 @@ end
 
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
-	-- (API 31: Skin.Window, the one maker of every window, resizable)
-	if (W.API or 1) < 37 then return W.Print(L.NEEDS_WANDERER) end
+	-- (API 38: Util.MapKind, Util.Library, Skin.WholeTip)
+	if (W.API or 1) < 38 then return W.Print(L.NEEDS_WANDERER) end
 	W.RegisterExtension({
 		key = "maps",
 		addon = ADDON,
@@ -370,20 +387,13 @@ function ns.Init()
 		ranges = { ["maps.noteRadius"] = { 25, 250, 25 }, ["maps.gatherFree"] = { 0, 60, 2 }, ["maps.gatherNear"] = { 0, 100, 5 },
 			["maps.gatherMost"] = { 5, 40, 5 }, ["maps.gatherRespawn"] = { 5, 60, 5 } },
 		-- (the flight line names the destination: Wanderer's travel card leaves it the title, keeps the fade and the camera)
-		takes = { flightCard = function()
-			local settings = ns.Settings()
-			return settings and settings.enabled and settings.flightLine and true or false
-		end },
+		takes = { flightCard = function() return ns.On() and ns.Settings().flightLine and true or false end },
 		launcher = { label = L.TITLE, open = function() ns.Toggle() end },
-		refresh = function()
-			ns.RefreshFlightNotice()
-			ns.RefreshFlightLine()
-			ns.Replan()
-		end,
+		refresh = Switched,
 		-- (the suite's rule: a master switch first where something runs without the window (here the arrow, the
 		-- pins, the flight line), then the window's Open; what guides you on the way; the route, the world map, the flights)
 		options = function(o)
-			local enabled = o.Checkbox("maps", "enabled", L.ENABLE, L.ENABLE_DESC, ns.Changed)
+			local enabled = o.Checkbox("maps", "enabled", L.ENABLE, L.ENABLE_DESC, Switched)
 			local on = o.IsOn("maps", "enabled")
 			local function Check(key, label, desc, refresh) return o.Under(o.Checkbox("maps", key, label, desc, refresh), enabled, on) end
 			o.Under(o.Button(L.TITLE, L.OPEN, L.OPEN_DESC, function()
@@ -400,10 +410,8 @@ function ns.Init()
 			o.Under(o.Checkbox("maps", "corpse", L.CORPSE_OPTION, L.CORPSE_OPTION_DESC, ns.RefreshArrow), arrowRow, arrowOn)
 			Check("gamePin", L.GAME_PIN_OPTION, L.GAME_PIN_OPTION_DESC, ns.Changed)
 			local minimapRow = Check("minimap", L.MINIMAP, L.MINIMAP_DESC, ns.Changed)
-			if o.Slider then
-				o.Under(o.Slider("MAPS_NOTE_RADIUS", L.NOTE_RADIUS, "maps.noteRadius", L.DISTANCE, ns.RefreshMinimap), minimapRow,
-					o.IsOn("maps", "minimap"))
-			end
+			o.Under(o.Slider("MAPS_NOTE_RADIUS", L.NOTE_RADIUS, "maps.noteRadius", L.DISTANCE, ns.RefreshMinimap), minimapRow,
+				o.IsOn("maps", "minimap"))
 
 			-- (boats and the hearthstone only matter to the guided route)
 			o.Header(L.SECTION_ROUTE)
@@ -425,18 +433,16 @@ function ns.Init()
 			local function NoTrade() return not ns.GatherAvailable() end
 			gatherRow.hidden = NoTrade
 			-- (what the minimap's gathering spots do, under the one switch: nothing to set without a gathering trade)
-			if o.Slider then
-				local gatherOn = o.IsOn("maps", "gather")
-				for _, row in ipairs({
-					o.Slider("MAPS_GATHER_FREE", L.GATHER_FREE, "maps.gatherFree", L.GATHER_PIXELS, ns.RefreshMinimap),
-					o.Slider("MAPS_GATHER_NEAR", L.GATHER_NEAR, "maps.gatherNear", L.DISTANCE, ns.RefreshMinimap),
-					o.Slider("MAPS_GATHER_MOST", L.GATHER_MOST, "maps.gatherMost", "%d", ns.RefreshMinimap),
-					o.Slider("MAPS_GATHER_RESPAWN", L.GATHER_RESPAWN, "maps.gatherRespawn", L.GATHER_MINUTES, ns.RefreshMinimap),
-				}) do
-					o.Under(row, gatherRow, gatherOn).hidden = NoTrade
-				end
+			local gatherOn = o.IsOn("maps", "gather")
+			for _, row in ipairs({
+				o.Slider("MAPS_GATHER_FREE", L.GATHER_FREE, "maps.gatherFree", L.GATHER_PIXELS, ns.RefreshMinimap),
+				o.Slider("MAPS_GATHER_NEAR", L.GATHER_NEAR, "maps.gatherNear", L.DISTANCE, ns.RefreshMinimap),
+				o.Slider("MAPS_GATHER_MOST", L.GATHER_MOST, "maps.gatherMost", "%d", ns.RefreshMinimap),
+				o.Slider("MAPS_GATHER_RESPAWN", L.GATHER_RESPAWN, "maps.gatherRespawn", L.GATHER_MINUTES, ns.RefreshMinimap),
+				o.Checkbox("maps", "gatherEmpty", L.GATHER_EMPTY_OPTION, L.GATHER_EMPTY_OPTION_DESC),
+			}) do
+				o.Under(row, gatherRow, gatherOn).hidden = NoTrade
 			end
-			o.Under(o.Checkbox("maps", "gatherEmpty", L.GATHER_EMPTY_OPTION, L.GATHER_EMPTY_OPTION_DESC), gatherRow, o.IsOn("maps", "gather")).hidden = NoTrade
 			Check("world", L.WORLD_OPTION, L.WORLD_OPTION_DESC, ns.RefreshWorld)
 			Check("unexplored", L.UNEXPLORED_OPTION, L.UNEXPLORED_OPTION_DESC, ns.RefreshWorld)
 			Check("explored", L.EXPLORED_OPTION, L.EXPLORED_OPTION_DESC, ns.RefreshWorld)
@@ -451,7 +457,7 @@ function ns.Init()
 	SLASH_WANDERERMAPS1 = "/wmaps"
 	-- (its short word opens the atlas itself)
 	_G.SLASH_WANDERERATLAS1 = "/watlas"
-	SlashCmdList.WANDERERATLAS = function() ns.AtlasToggle() end
+	SlashCmdList.WANDERERATLAS = function() ns.AtlasAsked() end
 	SlashCmdList.WANDERERMAPS = function(text)
 		-- (coordinates keep the name as typed)
 		local command, rest = (text or ""):match("^%s*(%a+)%s*(.*)$")
@@ -465,8 +471,8 @@ function ns.Init()
 			return W.Print(L.ATLAS_DUMP_DONE)
 		end
 		if text:find("^%s*trajet") or text:find("^%s*route") then return ns.RouteDump() end
-		if text:find("^%s*atlas") then return ns.AtlasToggle() end
-		if text:find("^%s*tour") then return ns.GatherTourToggle() end
+		if text:find("^%s*atlas") then return ns.AtlasAsked() end
+		if text:find("^%s*tour") then return WandererMaps_GatherTour() end
 		ns.Toggle()
 	end
 	ns.OnChanged(Draw)
@@ -492,36 +498,30 @@ function ns.Init()
 	-- link in the chat's box. Each place may say why it goes there: info { kind "take" / "handin" / "objective",
 	-- quest, label }.
 	-- (Wanderer Maps turned off: no route behind nothing shown; the way is the game's own pin, a step is refused and said)
-	local function On()
-		local settings = ns.Settings()
-		return settings and settings.enabled and true or false
-	end
 	-- (the atlas there to show a quest or a habitat: Wanderer Maps on, its atlas on)
-	local function AtlasOn()
-		local settings = ns.Settings()
-		return On() and settings and settings.atlas and ns.AtlasShow ~= nil or false
-	end
+	local function AtlasOn() return ns.On() and ns.Settings().atlas and true or false end
+	-- (AddNote, Clear, Toggle and Steps serve no addon of the family: kept for the players' macros and for other addons)
 	_G.WandererMaps = {
 		-- (Wanderer's cinematic view: the seconds left of the flight, and whether they are guessed)
 		FlightLeft = function() if ns.FlightLeft then return ns.FlightLeft() end end,
 		-- (Wanderer Maps on: its route and notes offered; off, the others offer the game's own pin alone)
-		IsOn = On,
+		IsOn = ns.On,
 		-- (Wanderer Professions: its spots setting or a trade changed)
 		GatherChanged = function() if ns.GatherChanged then ns.GatherChanged() end end,
 		AtlasOn = AtlasOn,
 		Go = function(map, x, y, title, info)
-			if not On() then return U.Pin(map, x, y) and true or false end
+			if not ns.On() then return U.Pin(map, x, y) and true or false end
 			return ns.GoTo({ map = map, x = x, y = y, title = title }, info)
 		end,
 		-- (a place clicked in another addon, the family's one grammar: Shift+click a map link in the chat, Ctrl+click a
 		-- step of the route, else followed; switched off: the game's own pin)
 		Click = function(map, x, y, title, info)
-			if not On() then return U.Pin(map, x, y) and true or false end
+			if not ns.On() then return U.Pin(map, x, y) and true or false end
 			return ns.PlaceClick({ map = map, x = x, y = y, title = title }, info)
 		end,
 		AddStep = function(map, x, y, title, info)
-			if not On() then
-				W.Print(L.EXT_TURNED_OFF:format(L.ADDON))
+			if not ns.On() then
+				ns.SayOff()
 				return false, "off"
 			end
 			local step, why = ns.AddStep(map, x, y, title, info)
@@ -529,15 +529,15 @@ function ns.Init()
 		end,
 		-- (switched off: no note kept, no link made, no route cleared)
 		AddNote = function(map, x, y, title, icon)
-			if not On() then return false end
+			if not ns.On() then return false end
 			return ns.AddNote(map, x, y, title, icon) ~= nil
 		end,
 		ChatLink = function(map, x, y, title)
-			if not On() then return nil end
+			if not ns.On() then return nil end
 			return ns.ChatLink(map, x, y, title)
 		end,
 		Clear = function()
-			if not On() then return false end
+			if not ns.On() then return false end
 			ns.ClearRoute()
 			return true
 		end,
@@ -545,9 +545,14 @@ function ns.Init()
 		-- (Wanderer Bestiary: a creature's habitat drawn on the atlas, opened on its map with the most of it)
 		ShowHabitat = function(id, title, places)
 			if not AtlasOn() then return false end
-			if not (places and places[1]) then return false end
-			ns.AtlasShow(places[1].map)
-			ns.AtlasHabitat(id, title, places)
+			-- (a part written wrong by another addon is left out)
+			local parts = {}
+			for _, part in ipairs(type(places) == "table" and places or {}) do
+				if type(part) == "table" and part.map and type(part.points) == "table" then parts[#parts + 1] = part end
+			end
+			if not parts[1] then return false end
+			ns.AtlasShow(parts[1].map)
+			ns.AtlasHabitat(id, title, parts)
 			return true
 		end,
 		-- (Wanderer Quests' list: a quest of your log opened on the atlas; false when the atlas is off)
@@ -562,13 +567,13 @@ function ns.Init()
 		-- (-1: asked, or Wanderer Maps off and said).
 		-- (Wanderer Maps off: no route made behind nothing shown, said; -1 as when asked)
 		Route = function(places)
-			if not On() then
-				W.Print(L.EXT_TURNED_OFF:format(L.ADDON))
+			if not ns.On() then
+				ns.SayOff()
 				return -1
 			end
 			return ns.RouteFrom(places)
 		end,
-		Steps = function() return On() and #ns.Route().steps or 0 end,
+		Steps = function() return ns.On() and #ns.Route().steps or 0 end,
 	}
 	ns.ready = true
 end

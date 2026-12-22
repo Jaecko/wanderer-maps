@@ -44,7 +44,7 @@ end
 function ns.GatherToggle()
 	if not ns.Settings() then return end
 	local function Flip() local settings = ns.Settings() if settings then settings.gather = settings.gather == false end end
-	if W and W.ChangeEverywhere then W.ChangeEverywhere(Flip) else Flip() end
+	W.ChangeEverywhere(Flip)
 	ns.GatherChanged()
 end
 
@@ -79,7 +79,7 @@ function ns.GatherSpotsOn(map)
 end
 
 local capped = false
-local view -- what the atlas tints: { map, points = { { x, y, weight } } } (GatherAssist.lua draws it)
+local view -- what the atlas last showed: { map, any = a place worth a tour } (GatherAssist.lua's tour button)
 function ns.GatherNoCap() capped = false view = nil end
 function ns.GatherCapped() return capped and ns.GatherOn() end
 function ns.GatherView() return view end
@@ -87,8 +87,16 @@ function ns.GatherView() return view end
 local ZOOM_NEAR = 1.6 -- (the atlas's zoom where the small places come)
 local AROUND = 0.07 -- (a spot this close to you, in the map's own width, is drawn at any zoom)
 local DOT = "Interface\\Buttons\\WHITE8X8"
-local DOT_TINT = { herb = { 0.62, 0.9, 0.6 }, ore = { 0.85, 0.8, 0.65 } }
-ns.GATHER_DOT, ns.GATHER_TINT = DOT, DOT_TINT
+-- (on the minimap the tint alone tells an herb from a vein: a pair for each colour-vision mode)
+local TINTS = {
+	normal = { herb = { 0.62, 0.9, 0.6 }, ore = { 0.85, 0.8, 0.65 } },
+	redgreen = { herb = { 0.5, 0.75, 1 }, ore = { 0.9, 0.82, 0.55 } },
+	blueyellow = { herb = { 0.4, 0.9, 0.5 }, ore = { 0.95, 0.7, 0.8 } },
+}
+function ns.GatherTint(kind)
+	local set = W.Skin.ModeSet(TINTS)
+	return set[kind] or set.herb
+end
 local STATE_WORDS = { confirmed = "GATHER_STATE_CONFIRMED", back = "GATHER_STATE_BACK", empty = "GATHER_STATE_EMPTY", taken = "GATHER_STATE_TAKEN" }
 
 -- One spot as a mark of the atlas, by what is known of it: a confirmed one is a real icon; the data's own, only a
@@ -106,7 +114,7 @@ local function Mark(spot, state, around, map)
 		data.alpha = state == "confirmed" and (spot.reachable and 1 or 0.75) or (state == "taken" and 0.4 or 0.8)
 		data.least = state ~= "confirmed" and not around and ZOOM_NEAR or nil
 	else
-		local tint = DOT_TINT[spot.kind] or DOT_TINT.herb
+		local tint = ns.GatherTint(spot.kind)
 		data.file, data.size, data.tint = DOT, state == "empty" and 5 or 6, { tint[1], tint[2], tint[3], 1 }
 		data.alpha = state == "empty" and 0.4 or (spot.reachable and 0.72 or 0.45)
 		data.least = not around and ZOOM_NEAR or nil
@@ -115,24 +123,23 @@ local function Mark(spot, state, around, map)
 end
 
 -- The marks of the atlas on a map, for DrawLayers: the confirmed places first, then the ones around you, then the
--- rest; the zone's richness is tinted softly under them (ns.GatherView).
+-- rest.
 function ns.GatherAtlasPins(map)
 	capped = false
 	view = nil
 	local spots = ns.GatherSpotsOn(map)
 	if not spots[1] then return {} end
-	local hereMap, hx, hy = nil, nil, nil
-	if U and U.HereOnMap then hereMap, hx, hy = U.HereOnMap() end
-	local ranks, points = { {}, {}, {}, {} }, {}
+	local hereMap, hx, hy = U.HereOnMap()
+	local ranks, any = { {}, {}, {}, {} }, false
 	for _, spot in ipairs(spots) do
 		local state = ns.GatherState(spot)
 		local around = hereMap == map and hx and (spot.x - hx) ^ 2 + (spot.y - hy) ^ 2 <= AROUND * AROUND
 		local rank = state == "confirmed" and 1 or (around and 2) or ((state == "taken" or state == "back" or state == "empty") and 3) or 4
 		local at = ranks[rank]
 		at[#at + 1] = Mark(spot, state, around, map)
-		if state ~= "taken" and state ~= "empty" then points[#points + 1] = { spot.x, spot.y, state == "confirmed" and 3 or 1 } end
+		if state ~= "taken" and state ~= "empty" then any = true end
 	end
-	view = { map = map, points = points }
+	view = { map = map, any = any }
 	local list = {}
 	for _, group in ipairs(ranks) do
 		for _, data in ipairs(group) do
@@ -174,7 +181,7 @@ end
 
 local soon
 local function Skills()
-	soon = soon or (U and U.Debounce and U.Debounce(1, ns.GatherSkillsChanged)) or ns.GatherSkillsChanged
+	soon = soon or U.Debounce(1, ns.GatherSkillsChanged)
 	soon()
 end
 -- (listened to once Wanderer Maps starts, not at load)

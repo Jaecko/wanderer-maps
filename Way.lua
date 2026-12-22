@@ -2,9 +2,10 @@ local _, ns = ...
 local L = ns.L
 
 -- Places by their coordinates: "/way 45.2 62.1 name" (the zone you are on), "/way zone 45 62 name" (the zone's name in
--- your language, accents and capitals aside), commas or points, several lines pasted at once. Each one is a step: the
--- route followed at once when it has none, else added to it. "/way" alone says how and where you are. The same under
--- "/wmaps way"; "/way" itself only when no other addon (TomTom) has it, decided once all are loaded.
+-- your language, accents and capitals aside, or its map's number as TomTom writes it: "#1429"), commas or points,
+-- several lines pasted at once. Each one is a step: the route followed at once when it has none, else added to it.
+-- "/way" alone says how and where you are. The same under "/wmaps way"; "/way" itself only when no other addon
+-- (TomTom) has it, decided once all are loaded.
 
 local W = Wanderer
 local U = W and W.Util
@@ -28,16 +29,16 @@ function ns.ParseWay(line)
 	if words[1] and words[1]:lower():find("^/?way$") then table.remove(words, 1) end
 	local first
 	for at, word in ipairs(words) do
-		if Number(word) then
+		if Number(word) or word:find("^%d+%.?%d*,%d+%.?%d*,?$") then
 			first = at
 			break
 		end
 	end
 	if not first then return nil end
 	local x, y, used = Number(words[first]), words[first + 1] and Number(words[first + 1]), 2
-	if not y then
-		-- ("45,62": both in one word)
-		local a, b = words[first]:match("^(%d+),(%d+)$")
+	if not (x and y) then
+		-- ("45,62", "45.5,62.5": both in one word)
+		local a, b = words[first]:match("^(%d+%.?%d*),(%d+%.?%d*),?$")
 		if not a then return nil end
 		x, y, used = tonumber(a), tonumber(b), 1
 	end
@@ -70,9 +71,8 @@ end
 
 -- The lines of a text as steps. How many were made.
 function ns.Way(text)
-	local settings = ns.Settings()
-	if not (settings and settings.enabled) then
-		W.Print(L.EXT_TURNED_OFF:format(L.ADDON))
+	if not ns.On() then
+		ns.SayOff()
 		return 0
 	end
 	local here, hx, hy = U.HereOnMap()
@@ -92,7 +92,8 @@ function ns.Way(text)
 		if not point then
 			W.Print(L.WAY_BAD:format(line))
 		elseif point.zone then
-			map = ns.ZoneByName(point.zone)
+			local id = tonumber(point.zone:match("^#(%d+)$"))
+			map = id and U.MapName(id) and id or ns.ZoneByName(point.zone)
 			if not map then W.Print(L.WAY_ZONE:format(point.zone)) end
 		elseif not map then
 			W.Print(L.HERE_UNKNOWN)

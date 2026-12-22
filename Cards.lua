@@ -28,7 +28,7 @@ local function ChooseIcon(index)
 	if not (icon and note and note:IsShown()) then return end
 	note.sign = icon.key
 	FillNote()
-	if not (U.UsingPad and U.UsingPad()) then note.input:SetFocus() end
+	if not U.UsingPad() then note.input:SetFocus() end
 end
 
 -- Saved as the card says: a new note, or the note changed; then followed, or a step of the route instead.
@@ -40,10 +40,10 @@ local function SaveNote(how)
 	local place = card.note
 	if how == "route" then
 		local step = ns.AddStep(card.map, card.x, card.y, title)
-		if step then
-			if place then ns.TouchNote(place) end
-			W.Print(L.ADDED_STEP:format(step.title))
-		end
+		-- (full: said, and the card stays with what you wrote)
+		if not step then return end
+		if place then ns.TouchNote(place) end
+		W.Print(L.ADDED_STEP:format(step.title))
 	elseif place then
 		place.title = title
 		place.icon = card.sign ~= "place" and card.sign or nil
@@ -111,7 +111,7 @@ function FillNote()
 		rows[3] = { text = L.NOTE_ROUTE, run = function() SaveNote("route") end }
 	end
 	-- (a keyboard's keys: not said to a controller, its signs and rows are reached with the cross)
-	local pad = U.UsingPad and U.UsingPad()
+	local pad = U.UsingPad()
 	card.keysLine:SetText(pad and "" or card.here and L.NOTE_KEYS_HERE or L.NOTE_KEYS)
 	card.keysLine:SetShown(not pad)
 	card.box:SetHeight(24 + (pad and 0 or 6 + U.Measure(card.keysLine, "GetStringHeight", 24)))
@@ -141,7 +141,7 @@ function ns.NoteCard(map, x, y, place)
 	FillNote()
 	note:Present(nil)
 	-- (with a controller nothing is typed: the field is not taken)
-	if not (U.UsingPad and U.UsingPad()) then
+	if not U.UsingPad() then
 		note.input:SetFocus()
 		note.input:HighlightText()
 	end
@@ -275,7 +275,9 @@ function ns.RemoveNotesCard(owner)
 			onClick = function() ns.RemoveNotesAsked("zone", map, count) end }
 	end
 	if not rows[1] then return nil end
-	return Skin.ActionCard(owner, { title = L.REMOVE_NOTES, atCursor = true, width = 300, rows = rows, foot = L.REMOVE_NOTES_FOOT })
+	local foot = L.REMOVE_NOTES_FOOT
+	if #zones > ZONES_SHOWN then foot = foot .. "\n" .. L.REMOVE_NOTES_MORE:format(#zones - ZONES_SHOWN) end
+	return Skin.ActionCard(owner, { title = L.REMOVE_NOTES, atCursor = true, width = 300, rows = rows, foot = foot })
 end
 
 -- Routes kept (the route's tab): keep the one followed under a name, load one in its place, rename, remove.
@@ -311,13 +313,4 @@ function ns.KeptRoutesCard(owner)
 	end
 	return Skin.ActionCard(owner, { title = L.KEPT_TITLE, atCursor = true, width = 300, rows = rows,
 		foot = not ns.KeptRoutes()[1] and L.KEPT_NONE or nil })
-end
-
--- Wanderer Quests' sheet of a quest, when it is there.
-function ns.CanOpenQuest()
-	local quests = _G.WandererQuests
-	return type(quests) == "table" and type(quests.Reveal) == "function"
-end
-function ns.OpenQuest(id)
-	if id and ns.CanOpenQuest() then _G.WandererQuests.Reveal(id) end
 end

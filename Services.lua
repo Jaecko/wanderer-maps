@@ -9,14 +9,13 @@ local L = ns.L
 
 local W = Wanderer
 local U = W and W.Util
+local Skin = W and W.Skin
 local Safe, Clean = U and U.Safe, U and U.Clean
 
 local TEMPLATE = "WandererMapsServiceTemplate"
 local SAME = 20 -- yards: a service met again this near is the same one
 local KEPT = 300 -- services kept of each kind at most (the oldest go)
 local BINDER_ICON = 132052 -- (the innkeeper's line of a conversation, "make this inn your home")
-local ZONE = (Enum and Enum.UIMapType and Enum.UIMapType.Zone) or 3
-local MICRO = (Enum and Enum.UIMapType and Enum.UIMapType.Micro) or 5
 
 -- Each kind: its words, its mark (the game's own: the minimap's tracking marks).
 ns.SERVICE_KINDS = {
@@ -32,11 +31,7 @@ ns.SERVICE_ORDER = { "inn", "flight", "mail", "bank", "auction", "trainer" }
 ns.NEAREST_ORDER = { "inn", "flight", "mail", "trainer" }
 
 -- The services met, for the account: { kind, map, x, y, side, class (a trainer's), name, seen }.
-local function Met()
-	local data = ns.Data()
-	data.services = type(data.services) == "table" and data.services or {}
-	return data.services
-end
+local function Met() return U.Sub(ns.Data(), "services") end
 
 local function MyClass() return Clean(select(2, Safe(UnitClass, "player"))) end
 
@@ -133,8 +128,6 @@ end
 -- lines of your spellbook (a creature's own class says little: most trainers are warriors or mages to the game).
 local function IsClassTrainer()
 	if Clean(Safe(IsTradeskillTrainer)) then return false end
-	local class = Clean(select(2, Safe(UnitClass, "npc")))
-	if class ~= nil and class == MyClass() then return true end
 	local book, lines = C_SpellBook, {}
 	if not (book and book.GetNumSpellBookSkillLines and _G.GetTrainerServiceSkillLine) then return false end
 	for line = 2, Clean(Safe(book.GetNumSpellBookSkillLines)) or 0 do
@@ -181,11 +174,11 @@ function WandererMapsServicePinMixin:OnMouseEnter()
 	local lines = { word }
 	if place.title and place.title ~= word then lines[2] = ns.TipLine(place.title) end
 	lines[#lines + 1] = ns.TipLine(L.SERVICE_PIN_TIP, "blue")
-	ns.ShowTip(self, lines)
+	Skin.ShowTip(self, lines)
 end
 
 function WandererMapsServicePinMixin:OnMouseLeave()
-	ns.HideTip(self)
+	Skin.HideTip(self)
 end
 
 function WandererMapsServicePinMixin:OnMouseUp(button, upInside)
@@ -199,9 +192,8 @@ local provider
 
 -- A zone's or a town's map: the services shown there (never on a continent).
 local function ShowsServices(map)
-	local info = map and Safe(C_Map.GetMapInfo, map)
-	local kind = type(info) == "table" and Clean(info.mapType)
-	return kind == ZONE or kind == MICRO
+	local kind = U.MapKind(map)
+	return kind == U.MAP_TYPES.zone or kind == U.MAP_TYPES.micro
 end
 
 local function Provider()

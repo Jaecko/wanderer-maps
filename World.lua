@@ -25,12 +25,6 @@ local UNKNOWN_ALPHA = 0.7
 local provider
 local count -- the words beside the zone's name
 
-
-local function MapType(map)
-	local info = map and Safe(C_Map.GetMapInfo, map)
-	return info and Clean(info.mapType), info and Clean(info.parentMapID)
-end
-
 -- The pieces you have explored in a zone, by their first picture; nil when the game's pieces of that zone
 -- are not those of the data (the data is then not used there).
 local function Explored(zone, pieces)
@@ -74,6 +68,8 @@ local function CountText()
 	count:SetTextColor(Wanderer.Skin.COLORS.label[1], Wanderer.Skin.COLORS.label[2], Wanderer.Skin.COLORS.label[3])
 	count:SetShadowOffset(1, -1)
 	count:SetShadowColor(0, 0, 0, 0.9)
+	count:SetJustifyH("LEFT")
+	count:SetMaxLines(2)
 	return count
 end
 
@@ -116,13 +112,17 @@ function ns.ZoneGatherTip(map)
 	return lines
 end
 
--- The detail under the mouse, over the words that give the facts: its owner sets the map (ns.ShowFactsHover).
+-- The detail under the mouse, over the words that give the facts (cut: whole first): its owner sets the map
+-- (ns.ShowFactsHover).
 function ns.FactsHover(parent, words)
 	local hover = CreateFrame("Frame", nil, parent)
 	hover:SetAllPoints(words)
 	hover:EnableMouse(true)
 	hover.padTip = true -- (a controller stops on it to read it)
-	Wanderer.Skin.Tooltip(hover, function(self) return ns.ZoneGatherTip(self.map) end, "ANCHOR_BOTTOM")
+	Wanderer.Skin.Tooltip(hover, function(self)
+		return Wanderer.Skin.WholeTip(words, self.map and ns.ZoneGatherTip(self.map) or {})
+	end, "ANCHOR_BOTTOM")
+	hover.words = words
 	hover:Hide()
 	return hover
 end
@@ -130,14 +130,15 @@ end
 -- (there only when something is to be detailed: else the mouse goes through)
 function ns.ShowFactsHover(hover, map)
 	hover.map = map
-	hover:SetShown(map ~= nil and ns.ZoneGatherTip(map)[1] ~= nil)
+	local cut = hover.words.IsTruncated and hover.words:IsTruncated()
+	hover:SetShown(cut or (map ~= nil and ns.ZoneGatherTip(map)[1] ~= nil))
 end
 
 -- A zone's facts, in words: its levels in the color of their difficulty for you (the quest log's own colors:
 -- yours inside the range, the nearer end's outside it), its fishing in yours (red: nothing bites yet, yellow:
 -- some get away, green: none), then its herbs and its veins the same way; nil when there is nothing to say.
 function ns.ZoneFacts(map)
-	local levels = W.ZoneLevels and W.ZoneLevels(map, true)
+	local levels = W.ZoneLevels(map, true)
 	if type(levels) ~= "table" then levels = {} end
 	local parts = {}
 	if levels.low and levels.high then
@@ -180,12 +181,17 @@ local function ShowCount(map, kind)
 	local list = type(bar.navList) == "table" and bar.navList
 	local last = list and list[#list]
 	text:ClearAllPoints()
+	text:SetWidth(0)
+	text:SetText(table.concat(parts, U.SEPARATOR))
 	if last and last.IsShown and last:IsShown() then
 		text:SetPoint("LEFT", last, "RIGHT", 10, 0)
+		-- (never past the bar, over the map's buttons: on two lines when the names leave little room)
+		local from, to = Clean(Safe(last.GetRight, last)), Clean(Safe(bar.GetRight, bar))
+		local room = from and to and to - from - 20
+		if room and U.Measure(text, "GetStringWidth", 0) > room then text:SetWidth(math.max(60, room)) end
 	else
 		text:SetPoint("RIGHT", bar, "RIGHT", -10, 0)
 	end
-	text:SetText(table.concat(parts, U.SEPARATOR))
 	text:Show()
 	countHover = countHover or ns.FactsHover(bar, text)
 	ns.ShowFactsHover(countHover, settings.zoneFacts and kind == types.Zone and map or nil)
@@ -201,7 +207,7 @@ function ns.DrawLand(target, map, kind, whole)
 	if not (settings and map and types and ns.WORLD_PIECES) then return end
 	if kind == types.Continent and settings.world then
 		for zone in pairs(ns.WORLD_PIECES) do
-			local _, parent = MapType(zone)
+			local _, parent = U.MapKind(zone)
 			if parent == map then DrawZone(target, zone, map, false) end
 		end
 	elseif kind == types.Zone and ns.WORLD_PIECES[map] and (settings.unexplored or whole) then
@@ -334,7 +340,7 @@ function WandererMapsWorldPinMixin:Refresh()
 	self:Pool():ReleaseAll()
 	local settings = ns.Settings()
 	local map = Clean(self:GetMap():GetMapID())
-	local kind = MapType(map)
+	local kind = U.MapKind(map)
 	-- (the words beside the zone's name need no pieces)
 	ShowCount(map, kind)
 	if not (settings and settings.enabled and ns.WORLD_PIECES) then return end
