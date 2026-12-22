@@ -61,7 +61,7 @@ local GIVER_ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
 local DOOR_ICON, RAID_ICON = "Interface\\Icons\\INV_Misc_Key_13", "Interface\\Icons\\INV_Misc_Head_Dragon_01"
 local BOAT_ICON = "Interface\\Icons\\INV_Misc_Anchor"
 local POI_ICON = "Interface\\Minimap\\POIIcons"
-local POI_FLAG = "Interface\\Icons\\INV_Misc_Flag_01"
+local POI_PLACE = "Interface\\Icons\\INV_Misc_Map02" -- (a map and its compass rose)
 -- The places' icons sheet: 14 a row, 18 pixels each on 256 (the game's own cut when it gives none).
 local POI_COLUMNS, POI_STEP = 14, 18 / 256
 
@@ -96,7 +96,7 @@ local LAYERS = {
 	{ "travel", "ATLAS_TRAVEL", "Interface\\Minimap\\Tracking\\FlightMaster", true },
 	{ "doors", "ATLAS_DOORS", DOOR_ICON, true },
 	{ "services", "ATLAS_SERVICES", "Interface\\Minimap\\Tracking\\Innkeeper", true },
-	{ "poi", "ATLAS_POI", "Interface\\Icons\\INV_Misc_Flag_01", true },
+	{ "poi", "ATLAS_POI", POI_PLACE, true },
 	-- (the marks of other addons, GatherMate2 and HandyNotes: its button shows only while one is loaded and the option is on)
 	{ "others", "ATLAS_OTHERS", "Interface\\Icons\\INV_Misc_Spyglass_02", true },
 	-- (the herbs and veins of your trades, Wanderer Professions' data: its button shows only with a gathering trade; the same switch as the option)
@@ -796,7 +796,7 @@ local function Dress(pin, data)
 	pin:SetSize(size, size)
 	if data.kind == "other" then
 		-- (another addon's mark: its picture, its cut and tint; the fields its handlers read on the pin they are given)
-		icon:SetTexture(data.file or POI_FLAG)
+		icon:SetTexture(data.file or POI_PLACE)
 		if data.coords then
 			icon:SetTexCoord(unpack(data.coords))
 		elseif type(data.file) == "string" and data.file:lower():find("icons\\") then
@@ -817,12 +817,12 @@ local function Dress(pin, data)
 		icon:SetTexture(POI_ICON)
 		icon:SetTexCoord(ns.PoiCoords(data.textureIndex))
 	elseif data.kind == "poi" then
-		-- (no icon of its own known: the game's flag, never the whole sheet of the places' icons)
-		icon:SetTexture(POI_FLAG)
+		-- (no icon of its own known: a map, never the whole sheet of the places' icons)
+		icon:SetTexture(POI_PLACE)
 		icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	else
-		icon:SetTexture(data.file or POI_FLAG)
-		if (data.file or POI_FLAG):find("Icons\\") then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+		icon:SetTexture(data.file or POI_PLACE)
+		if (data.file or POI_PLACE):find("Icons\\") then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
 	end
 	if data.faded then icon:SetDesaturated(true) end
 	-- (a gathering spot: a thin dark ring behind it, so it reads on snow as well as on dark ground)
