@@ -16,12 +16,7 @@ local Safe, Clean = U and U.Safe, U and U.Clean
 -- (the maps the game ships but never shows, dungeon floors and caves, answered as its own: Underground.lua)
 local C_Map = ns.MapAPI or C_Map
 -- (an item's modified click, the game's way: Shift links it, Ctrl tries it on; true when handled)
-local ItemClick = U and rawget(U, "ItemClick") or function(link)
-	if link and IsModifiedClick() and HandleModifiedItemClick then
-		HandleModifiedItemClick(link)
-		return true
-	end
-end
+local ItemClick = U and U.ItemClick
 
 local PIN = 22
 local NEAR, CLOSE = 1.6, 2.5 -- the zooms where the small places, then their names, come
@@ -179,27 +174,7 @@ end
 
 -- The quest's kind as the game's log tells it, short after its level, as Classic writes it: "+" elite or for a
 -- group ("[30+]"), "d" a dungeon ("[30d]"), "r" a raid ("[60r]"); "" for none. group: the players advised.
-local function TagMark(id, group)
-	local log = C_QuestLog
-	if not (id and log) then return "" end
-	local tagID, elite
-	local info = log.GetQuestTagInfo and Safe(log.GetQuestTagInfo, id)
-	if type(info) == "table" then
-		tagID, elite = Clean(info.tagID), Clean(info.isElite)
-	elseif not log.GetQuestTagInfo and _G.GetQuestTagInfo then
-		tagID = Clean((Safe(_G.GetQuestTagInfo, id)))
-	end
-	local consts = _G.Constants and _G.Constants.QuestConsts or {}
-	local tags = _G.Enum and _G.Enum.QuestTag or {}
-	if tagID and tagID == (consts.QUEST_INFO_RAID_ID or tags.Raid or 62) then return "r" end
-	if tagID and tagID == (consts.QUEST_INFO_DUNGEON_ID or tags.Dungeon or 81) then return "d" end
-	if Clean(Safe(log.IsEliteQuest, id)) then elite = true end
-	group = tonumber(group) or Clean(Safe(log.GetSuggestedGroupSize, id))
-	if elite or (tagID and tagID == (consts.QUEST_INFO_ELITE_ID or tags.Group or 1)) or (type(group) == "number" and group > 1) then
-		return "+"
-	end
-	return ""
-end
+local TagMark = U and U.TagMark
 
 local function Objectives(id)
 	local api = C_QuestLog and C_QuestLog.GetQuestObjectives
@@ -3241,18 +3216,7 @@ end
 
 -- What a quest says and gives (the game answers for the quest selected in its log: put back after) ----------------------
 
-local function WithSelected(id, read)
-	local log = C_QuestLog
-	if not (log and log.SetSelectedQuest) then return read() end
-	-- (a game that cannot say which one was selected: this one selected, nothing to put back)
-	local before = log.GetSelectedQuest and Clean(Safe(log.GetSelectedQuest))
-	-- (the game's map open: its log's choice is left as it is, it would redraw the map's marks under our name)
-	if before ~= id and U.MapShown and U.MapShown() then return nil end
-	if before ~= id then Safe(log.SetSelectedQuest, id) end
-	local one, two = read()
-	if before ~= id and log.GetSelectedQuest then Safe(log.SetSelectedQuest, before or 0) end
-	return one, two
-end
+local WithSelected = U and U.WithSelectedQuest
 
 function QuestText(id)
 	local log = C_QuestLog
@@ -4072,6 +4036,8 @@ end
 local listening
 local refreshSoon, landStale
 function ns.AtlasListen(on)
+	-- (closed: a quest its sheet could not show is asked again next time)
+	if not on then wipe(noSheet) end
 	if not listening then
 		listening = CreateFrame("Frame")
 		refreshSoon = U.Debounce(0.15, function()

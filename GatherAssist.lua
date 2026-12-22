@@ -225,13 +225,6 @@ function ns.GatherSeenEmpty(spot)
 	Changed()
 end
 
--- A place's timers let go (the tour's or the player's own wish): nothing is kept of it.
-function ns.GatherClearAll()
-	local data = Store()
-	for key in pairs(CAPS) do data[key] = {} end
-	Changed()
-end
-
 -- What the minimap shows --------------------------------------------------------------------------------------------
 
 -- The places to draw now: { { spot, state, alpha } }, the nearest ones. list: the places with their world place;

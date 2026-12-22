@@ -307,6 +307,8 @@ end
 
 -- One notch in or out, toward what is under the mouse.
 local function Notch(direction, cx, cy)
+	-- (the map's picture not known yet: nothing to zoom)
+	if not mapWide then return end
 	EndGlide()
 	local index = 1
 	for at, value in ipairs(ZOOMS) do
@@ -451,6 +453,7 @@ end
 -- The wheel, as on one endless map: out of a map seen whole, the map around it; in over a zone that would nearly fill
 -- the canvas (or at the closest zoom), into that zone. A glide under way takes no more turns of the wheel.
 local function Wheel(direction, cx, cy)
+	-- (no picture of a map yet: nothing to zoom)
 	if glide then return end
 	if direction < 0 and zoomGoal <= ZOOMS[1] and zoom <= ZOOMS[1] + 0.01 then
 		if not cx then cx, cy = ui.clip:GetWidth() / 2, ui.clip:GetHeight() / 2 end
@@ -819,7 +822,7 @@ local function Create()
 	-- (the left button: a note where the cursor stands, as Alt + click; its word is said by the cursor's own hint, and
 	-- while the stick drives the cursor the list button chosen before says nothing of its own keys)
 	local pad = Skin.PadHolds and { click = PadClick, right = PadRight, wheel = PadWheel, alt = PadNote, onNavigate = PadLeave,
-		owns = (W.API or 1) >= 21 and function() return padOn end or nil } or nil
+		owns = function() return padOn end } or nil
 	local wide, tall = StartingSize()
 	Skin.Window({ name = "WandererMapsAtlas", title = L.ATLAS, settings = "ext:maps", point = { "CENTER", UIParent, "CENTER", 0, 10 },
 		save = "mapsAtlasPos", key = "atlas", width = wide, height = tall, minWidth = WIDTH_LEAST, minHeight = HEIGHT_LEAST,
