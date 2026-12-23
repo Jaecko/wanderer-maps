@@ -90,7 +90,7 @@ local YOU_SIZE, YOU_RING = 30, 19
 -- What can be shown, in the panel's order: { key, word, icon, on by itself }.
 local LAYERS = {
 	{ "quests", "ATLAS_QUESTS", OBJECTIVE_ICON, true },
-	{ "givers", "ATLAS_GIVERS", GIVER_ICON, false },
+	{ "givers", "ATLAS_GIVERS", GIVER_ICON, true },
 	{ "route", "ATLAS_ROUTE", "Interface\\Icons\\INV_Misc_Map_01", true },
 	{ "notes", "ATLAS_NOTES", "Interface\\Icons\\INV_Misc_Note_01", true },
 	{ "travel", "ATLAS_TRAVEL", "Interface\\Minimap\\Tracking\\FlightMaster", true },
@@ -332,12 +332,37 @@ local function AddQuests(list, map)
 	end
 end
 
+-- The quests to take: Wanderer Quests' givers, and what the game itself shows on its map; one mark for a place, a quest told once.
+local SAME_PLACE = 0.006 -- (of the map: the game's place for a giver and the data's)
 local function AddGivers(list, map)
+	if not Shown("givers") or Far(map) then return end
 	local quests = _G.WandererQuests
-	if not (Shown("givers") and type(quests) == "table" and quests.Givers) or Far(map) then return end
-	for _, giver in ipairs(quests.Givers(map) or {}) do
-		Add(list, { kind = "giver", x = giver.x, y = giver.y, title = giver.name, file = GIVER_ICON, level = 30, quest = giver.quest, lines = giver.titles,
-			tip = { giver.name, ns.TipLine(L.ATLAS_GIVER_TIP:format(giver.count or 1), "blue") } })
+	if type(quests) ~= "table" then quests = {} end
+	local marks, told = {}, {}
+	for _, giver in ipairs(quests.Givers and quests.Givers(map) or {}) do
+		local mark = { x = giver.x, y = giver.y, name = giver.name, quest = giver.quest, titles = {} }
+		for _, title in ipairs(giver.titles or {}) do mark.titles[#mark.titles + 1], told[title] = title, true end
+		for _, id in ipairs(giver.ids or { giver.quest }) do told[id] = true end
+		marks[#marks + 1] = mark
+	end
+	for _, offer in ipairs(ns.GameOffers(map)) do
+		if not told[offer.id] and not told[offer.title] then
+			local at
+			for _, mark in ipairs(marks) do
+				if math.abs(mark.x - offer.x) <= SAME_PLACE and math.abs(mark.y - offer.y) <= SAME_PLACE then at = mark break end
+			end
+			if not at then
+				at = { x = offer.x, y = offer.y, name = offer.title, titles = {} }
+				marks[#marks + 1] = at
+			end
+			at.titles[#at.titles + 1] = offer.title
+			-- (opened in Wanderer Quests when it knows the quest)
+			if not at.quest and quests.QuestMap and quests.QuestMap(offer.id) then at.quest = offer.id end
+		end
+	end
+	for _, mark in ipairs(marks) do
+		Add(list, { kind = "giver", x = mark.x, y = mark.y, title = mark.name, file = GIVER_ICON, level = 30, quest = mark.quest, lines = mark.titles,
+			tip = { mark.name, ns.TipLine(L.ATLAS_GIVER_TIP:format(#mark.titles), "blue") } })
 	end
 end
 
@@ -4081,7 +4106,10 @@ local listening
 local refreshSoon, landStale
 function ns.AtlasListen(on)
 	-- (closed: a quest its sheet could not show is asked again next time)
-	if not on then wipe(noSheet) end
+	if not on then
+		wipe(noSheet)
+		ns.ForgetGameOffers()
+	end
 	if not listening then
 		listening = CreateFrame("Frame")
 		refreshSoon = U.Debounce(0.15, function()
@@ -4092,12 +4120,13 @@ function ns.AtlasListen(on)
 			end
 			landStale = nil
 		end)
-		listening:SetScript("OnEvent", function(_, event)
+		listening:SetScript("OnEvent", function(_, event, again)
 			if event == "MAP_EXPLORATION_UPDATED" then landStale = true end
+			if event == "QUESTLINE_UPDATE" and Clean(again) then ns.ForgetGameOffers() end
 			refreshSoon()
 		end)
 	end
-	for _, event in ipairs({ "QUEST_LOG_UPDATE", "QUEST_WATCH_LIST_CHANGED", "SUPER_TRACKING_CHANGED", "MAP_EXPLORATION_UPDATED" }) do
+	for _, event in ipairs({ "QUEST_LOG_UPDATE", "QUEST_WATCH_LIST_CHANGED", "SUPER_TRACKING_CHANGED", "MAP_EXPLORATION_UPDATED", "QUESTLINE_UPDATE", "MINIMAP_UPDATE_TRACKING" }) do
 		if on then pcall(listening.RegisterEvent, listening, event) else pcall(listening.UnregisterEvent, listening, event) end
 	end
 end
