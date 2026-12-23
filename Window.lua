@@ -560,6 +560,12 @@ function ns.Init()
 			ns.AtlasHabitat(id, title, parts)
 			return true
 		end,
+		-- (Wanderer Professions: a zone of its fishing book, on the atlas)
+		ShowMap = function(map)
+			if not (AtlasOn() and map) then return false end
+			ns.AtlasShow(map)
+			return true
+		end,
 		-- (Wanderer Adventures: a dungeon's floors on the atlas, by its instance's number; whether there are any)
 		HasPlan = function(instance) return AtlasOn() and ns.Underground.FirstFloor(instance) ~= nil end,
 		ShowPlan = function(instance)
