@@ -309,7 +309,7 @@ end
 
 local function Create()
 	local help = L.HELP_TIP .. "\n" .. L.HELP_GPS
-	Skin.Window({ name = "WandererMapsWindow", title = L.TITLE, settings = "ext:maps", point = { "CENTER", UIParent, "CENTER", 0, 40 }, save = "mapsPos",
+	Skin.Window({ name = "WandererMapsWindow", title = L.TITLE, settings = { "ext:maps", "MAPS_CAREFUL", "MAPS_BOATS", "MAPS_HEARTH", "MAPS_FLIGHTNOTICE" }, point = { "CENTER", UIParent, "CENTER", 0, 40 }, save = "mapsPos",
 		key = "maps", width = WIDTH, height = FirstHeight(), minWidth = 400, minHeight = 440, maxWidth = 900, maxHeight = 1000,
 		-- (its foot full of buttons: the "?" in the heading; a controller reads its own keys)
 		help = help, helpPad = L.HELP_TIP_PAD .. "\n" .. L.HELP_GPS,
@@ -378,13 +378,14 @@ end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (API 38: Util.MapKind, Util.Library, Skin.WholeTip)
-	if (W.API or 1) < 44 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
+	if (W.API or 1) < 45 then return W.Print(L.NEEDS_WANDERER) end -- (45: the windows' own settings from their cog)
 	W.RegisterExtension({
 		key = "maps",
 		addon = ADDON,
 		slash = "/wmaps",
 		title = L.ADDON,
 		news = L.NEWS_LINES,
+		newSettings = { "MAPS_CAREFUL" }, -- (what the version published before did not have)
 		defaults = { enabled = true, followGame = true, gps = true, boats = true, gamePin = true, minimap = true, arrow = true, arrowQuiet = true, careful = true,
 			world = true, unexplored = true, explored = true, zoneFacts = true, services = false, flightNotice = false,
 			hearth = false, passages = true, travel = "balanced", atlas = true, flightLine = true, corpse = true, noteRadius = 250, atlasOthers = true, gather = true,

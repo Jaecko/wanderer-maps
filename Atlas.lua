@@ -854,7 +854,7 @@ local function Create()
 	local pad = { click = PadClick, right = PadRight, wheel = PadWheel, alt = PadNote, onNavigate = PadLeave,
 		owns = function() return padOn end }
 	local wide, tall = StartingSize()
-	Skin.Window({ name = "WandererMapsAtlas", title = L.ATLAS, settings = "ext:maps", point = { "CENTER", UIParent, "CENTER", 0, 10 },
+	Skin.Window({ name = "WandererMapsAtlas", title = L.ATLAS, settings = "ext:maps#MAPS_ATLAS", point = { "CENTER", UIParent, "CENTER", 0, 10 },
 		save = "mapsAtlasPos", key = "atlas", width = wide, height = tall, minWidth = WIDTH_LEAST, minHeight = HEIGHT_LEAST,
 		maxWidth = WIDTH_MOST + 500, maxHeight = HEIGHT_MOST + 300, pad = pad, Build = Build, Layout = Layout,
 		-- (its size kept where it always was)
