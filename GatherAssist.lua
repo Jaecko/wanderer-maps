@@ -294,7 +294,7 @@ ns.GATHER_ALPHA = { possible = 0.6, possibleFar = 0.4, back = 0.7, empty = 0.35,
 
 -- A pin dressed for a place and its state: a ring (see above) tinted by the kind, sized and faded by the state.
 function ns.GatherDress(pin, spot, state, alpha)
-	local look = state .. ":" .. tostring(spot.kind) .. ":" .. tostring(spot.reachable) .. ":" .. W.Skin.ColorMode()
+	local look = state .. ":" .. tostring(spot.kind) .. ":" .. tostring(spot.reachable) .. ":" .. W.ColorMode()
 	if pin.look ~= look then
 		pin.look = look
 		local size = RING_SIZE[state] or RING_SIZE.possible

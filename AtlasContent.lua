@@ -39,7 +39,7 @@ local ZONE_REACH, ZONE_LEVEL = 10, 0.31 -- a creature's habitat: how far a pack 
 -- alone is left; share: of that side; least: the radius still read around the mark), never past the zone.
 local ZONE_SHAPE = { margin = 3, alone = 4.5, link = 7, slope = 0.2, span = 22, clusters = 4, budget = 6000,
 	region = 14, share = 0.12, least = 3,
-	frame = 1024, coarse = 4, near = 7, cost = 8, chunk = 100, kept = 60, bands = 3, merge = 2500, frameMost = 400, stored = 120, silent = 400, format = 2 }
+	frame = 1024, coarse = 4, near = 7, cost = 8, chunk = 100, kept = 60, bands = 3, merge = 2500, frameMost = 400, stored = 120, format = 3, again = 2 }
 -- The game's own shape of a quest is the source of its zone (a QuestPOIFrame of ours, of a fixed size, unseen, asked cell by cell where
 -- the area lies; ours is only how it is drawn): the frame's size, one cell in `coarse` first and then every cell round the edges, every
 -- cell within `near` of the quest's point (a small area), how many looks before "the game has none" (a frame may be ready a frame
@@ -497,8 +497,8 @@ end
 -- (spread: a share of the map, wider than this is a roamer; dots: how many a rare may have)
 local Rares = { icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", spread = 0.04, dots = 12 }
 local function RaresApi()
-	local found = Bestiary()
-	return found and type(found.Rares) == "function" and (not found.IsOn or found.IsOn()) and found or nil
+	local found = U.Sister("WandererBestiary")
+	return found and found.Rares and found or nil
 end
 local function AddRares(list, map)
 	local api = Shown("rares") and not Far(map) and RaresApi()
@@ -1486,11 +1486,27 @@ function Z.Hand(game, quest)
 	return list and list[quest] or nil
 end
 
--- A quest whose shape is known at once: kept in this session, taken by hand, kept from an earlier one, or kept as having none.
+-- A quest whose shape is known at once: kept in this session, taken by hand, or kept from an earlier one.
 function Z.Sure(game, quest)
 	if game.far or Z.shapes[game.key] or Z.Hand(game, quest) then return true end
 	local store = Z.Kept(false)
-	return store and (store.list[game.key] ~= nil or (store.quiet and store.quiet[game.key])) and true or false
+	return store and store.list[game.key] ~= nil or false
+end
+
+-- The game keeps the quest areas of one map at a time, the one it is told of (its own map does so each time it shows another):
+-- told of ours before a quest is drawn, and given back the one it had once the work is done.
+function Z.TellMap(map)
+	local log = C_QuestLog
+	if not (log and log.SetMapForQuestPOIs and log.GetMapForQuestPOIs) then return end
+	local now = Clean((Safe(log.GetMapForQuestPOIs)))
+	if now == map then return end
+	if Z.mapBefore == nil then Z.mapBefore = now or false end
+	Safe(log.SetMapForQuestPOIs, map)
+end
+function Z.GiveMapBack()
+	local before = Z.mapBefore
+	Z.mapBefore = nil
+	if before and before ~= 0 then Safe(C_QuestLog.SetMapForQuestPOIs, before) end
 end
 
 -- The game is only asked, never shown: one QuestPOIFrame of ours, dressed as the game's own (its textures) and drawn by it, unseen
@@ -1604,17 +1620,6 @@ function Z.Store(key, inside)
 	while #store.order > ZONE_SHAPE.stored do store.list[table.remove(store.order, 1)] = nil end
 end
 
--- A silence of the game (no zone for a quest, found twice with the atlas open) kept the same way.
-function Z.StoreQuiet(key)
-	local store = Z.Kept(true)
-	store.quiet, store.quietOrder = store.quiet or {}, store.quietOrder or {}
-	if not store.quiet[key] then
-		store.quiet[key] = true
-		store.quietOrder[#store.quietOrder + 1] = key
-	end
-	while #store.quietOrder > ZONE_SHAPE.silent do store.quiet[table.remove(store.quietOrder, 1)] = nil end
-end
-
 -- The cells kept for a shape, or nil.
 function Z.Stored(key)
 	local store = Z.Kept(false)
@@ -1631,8 +1636,8 @@ function Z.Stored(key)
 end
 
 function Z.KeepShape(key, verdict)
-	-- (no shape found is not kept for good: it is asked again at the next opening)
-	if not verdict.field and not verdict.silent then verdict.none, Z.unsure = true, true end
+	-- (no shape found is never kept: the game may only not have been ready; it is asked again at the next opening)
+	if not verdict.field then verdict.none, Z.unsure = true, true end
 	if verdict.advance then
 		Z.stats.advanced = Z.stats.advanced + 1
 		if verdict.field then Z.stats.advanceFound = Z.stats.advanceFound + 1 end
@@ -1647,9 +1652,8 @@ end
 function Z.ShapeJob(quest, game, wide, tall, waits, round)
 	local frame = Z.ShapeFrame()
 	local prior = game.prior
-	local window = ns.AtlasFrame and ns.AtlasFrame()
 	local job = { quest = quest, key = game.key, map = game.map or ns.AtlasMap(), advance = game.advance, cap = game.advance and 1 or nil,
-		closed = game.advance or not (window and window:IsShown()), wide = wide, tall = tall, frame = frame, phase = "draw", attempt = 1, waits = waits,
+		wide = wide, tall = tall, frame = frame, phase = "draw", attempt = 1, waits = waits,
 		round = round or 0, x0 = 0, x1 = wide - 1, y0 = 0, y1 = tall - 1, px = game.x * wide, py = game.y * tall, spent = 0, samples = 0, ms = 0, draws = 0,
 		passes = prior and prior.passes or 0, asked = prior and prior.samples or 0, seen = {}, inside = {}, count = 0, gx = game.x, gy = game.y, raw = {} }
 	local region = game.region
@@ -1731,6 +1735,7 @@ function Z.ShapeRun(job)
 		if phase == "draw" then
 			job.ox, job.oy = (job.attempt + job.round) % step, ((job.attempt + job.round) * 3) % step
 			-- (the map first, nothing drawn, a frame given for it to take: then the check that it did, before the quest is drawn)
+			Z.TellMap(job.map)
 			Safe(frame.SetMapID, frame, job.map)
 			Safe(frame.DrawNone, frame)
 			Z.frameOwner = job
@@ -1744,6 +1749,8 @@ function Z.ShapeRun(job)
 			if (type(mapped) == "number" and mapped ~= job.map) or value == job.quest then
 				job.phase = "retry" -- (the map not taken yet, or the frame still holds a quest of before: this look is thrown away)
 			else
+				-- (the game's own log may have told it of another map meanwhile)
+				Z.TellMap(job.map)
 				Safe(frame.DrawBlob, frame, job.quest, true)
 				job.draws = job.draws + 1
 				job.phase = "near"
@@ -1826,13 +1833,10 @@ function Z.ShapeRun(job)
 	if clock then job.ms = job.ms + clock() - started end
 	if job.finished then
 		Z.stats.samples, Z.stats.sampleMs = Z.stats.samples + job.samples, Z.stats.sampleMs + job.ms
-		-- (two whole-map passes left empty, the atlas open: the game has no zone for this quest, and it is kept so; found ahead of time
-		-- or with the atlas closed it is not kept: nothing proves yet that the game answers then)
-		local silent = not job.field and job.passes >= 2 and not job.closed or nil
 		Z.KeepShape(job.key, { field = job.field, cells = job.field and job.count or 0, tries = job.attempt, draws = job.draws, samples = job.asked,
-			passes = job.passes, ms = job.ms, raw = table.concat(job.raw, ",", 1, math.min(#job.raw, 4)), frame = Z.FrameInfo(), silent = silent,
-			advance = job.advance, closed = job.closed })
-		if job.field then Z.Store(job.key, job.inside) elseif silent then Z.StoreQuiet(job.key) end
+			passes = job.passes, ms = job.ms, raw = table.concat(job.raw, ",", 1, math.min(#job.raw, 4)), frame = Z.FrameInfo(),
+			advance = job.advance })
+		if job.field then Z.Store(job.key, job.inside) end
 	end
 	-- (a wait: the work goes on in a later frame, the others of this one are not held)
 	if hold then Z.hold = true end
@@ -1901,10 +1905,6 @@ function Z.ShapeWork(quest, game, wide, tall, waits, round)
 				Z.KeepShape(game.key, { field = field, cells = cells, tries = 0, samples = 0, passes = 0, ms = 0, hand = true })
 				return cells
 			end
-			if Z.Kept(false) and Z.Kept(false).quiet and Z.Kept(false).quiet[game.key] then
-				Z.KeepShape(game.key, { cells = 0, tries = 0, samples = 0, passes = 2, ms = 0, silent = true, kept = true })
-				return 1
-			end
 			local inside, count = Z.Stored(game.key)
 			if inside then
 				local field = Z.ShapeField({ inside = inside, wide = wide, tall = tall })
@@ -1949,6 +1949,17 @@ end
 function ns.AtlasZonesOpened()
 	Z.openedAt, Z.firstDraw, Z.lastDraw = _G.GetTime and _G.GetTime() or 0, nil, nil
 	Z.Forget()
+	Z.againMap, Z.again = nil, 0
+end
+
+-- The game says its quest areas are in (they come from the server, after a map is told): what stayed without a zone is asked
+-- again, a bounded number of times for a map (our own telling may bring this word too).
+function Z.AreasIn()
+	local map = ns.AtlasMap()
+	if Z.againMap ~= map then Z.againMap, Z.again = map, 0 end
+	if Z.again >= ZONE_SHAPE.again or not Z.Forget() then return false end
+	Z.again = Z.again + 1
+	return true
 end
 
 -- What the game's shapes came to on this map, kept as small lines of text (the last five maps), written by itself: where each
@@ -2117,13 +2128,13 @@ function ns.AtlasReadZones(marks, game)
 						return redone + Z.Merge(z, quest, entry)
 					end
 					-- (no shape from the game, which places the quest here: it has no area, its mark alone; our data would draw one the
-					-- game's map does not have, elsewhere at times. They only stand in when the game cannot be asked at all; a silence found twice
-					-- with the atlas open is kept, one found ahead of time or with it closed is asked again at the next opening)
+					-- game's map does not have, elsewhere at times. They only stand in when the game cannot be asked at all; a silence is
+					-- asked again at the next opening)
 					local data = false
 					if verdict and verdict.why == "frame" then
 						for _, mark in ipairs(made.marks) do data = data or mark.kind ~= "area" end
 					end
-					entry.info.source = { from = (data and "donnees" or "muette") .. (verdict and verdict.kept and " (gardée)" or ""), cells = 0, ms = verdict and verdict.ms or 0,
+					entry.info.source = { from = (data and "donnees" or "muette"), cells = 0, ms = verdict and verdict.ms or 0,
 						tries = verdict and verdict.tries or 0, passes = verdict and verdict.passes, asked = verdict and verdict.samples, raw = verdict and verdict.raw,
 						frame = verdict and verdict.frame, why = verdict and verdict.why }
 					if not data then
@@ -3344,12 +3355,6 @@ end
 function BuildList(frame, rows)
 	-- (row: a line's height, read once the kit has fitted it to the size of words chosen)
 	local list = { frame = frame, rows = rows, offset = 0, row = Skin.ROW.compact }
-	frame:EnableMouseWheel(true)
-	frame:SetScript("OnMouseWheel", function(_, delta)
-		list.offset = list.offset - delta * 2
-		ns.AtlasDrawPanel()
-		Skin.RefreshHover(list.frame)
-	end)
 	list.cross = Skin.GlyphButton(frame, "close", 10, L.ATLAS_CLEAR, function()
 		list.search:SetText("")
 		list.search:ClearFocus()
@@ -3371,17 +3376,17 @@ function BuildList(frame, rows)
 		end })
 	list.search:SetPoint("TOPLEFT", 0, 0)
 	list.search:SetPoint("RIGHT", list.cross, "LEFT", -2, 0)
-	list.scroll = Skin.ScrollBar(frame, function(value)
-		list.offset = math.floor(value + 0.5)
+	list.scroll = Skin.RowScroller(frame, function(value)
+		list.offset = value
 		ns.AtlasDrawPanel()
-		Skin.RefreshHover(list.frame)
-	end)
+	end, { from = function() return list.offset end })
 	list.scroll:SetPoint("TOPRIGHT", 0, -SEARCH_ROOM)
 	list.scroll:SetPoint("BOTTOMRIGHT")
-	list.empty = Skin.Text(frame, "GameTooltipText", "muted")
+	list.empty = Skin.Empty(frame)
+	-- (under the search, clear of the scroll bar)
+	list.empty:ClearAllPoints()
 	list.empty:SetPoint("TOPLEFT", 0, -SEARCH_ROOM - 30)
 	list.empty:SetPoint("TOPRIGHT", -Skin.SCROLL_WIDTH, -SEARCH_ROOM - 30)
-	list.empty:SetJustifyH("CENTER")
 	return list
 end
 end
@@ -3891,7 +3896,7 @@ local function DragStart(row)
 		ui.dropMark:SetSize(2, 30)
 	end
 	if not ui.dragGhost then
-		ui.dragGhost = Skin.SmallButton(UIParent, "", nil, nil, 26)
+		ui.dragGhost = Skin.SmallButton(UIParent, "")
 		ui.dragGhost:SetFrameStrata("TOOLTIP")
 		ui.dragGhost:EnableMouse(false)
 		ui.dragGhost:SetAlpha(0.85)
@@ -4179,6 +4184,7 @@ function ns.AtlasListen(on)
 	if not on then
 		wipe(noSheet)
 		ns.ForgetGameOffers()
+		Z.GiveMapBack()
 	end
 	if not listening then
 		listening = CreateFrame("Frame")
@@ -4192,11 +4198,12 @@ function ns.AtlasListen(on)
 		end)
 		listening:SetScript("OnEvent", function(_, event, again)
 			if event == "MAP_EXPLORATION_UPDATED" then landStale = true end
+			if event == "QUEST_POI_UPDATE" and not Z.AreasIn() then return end
 			if event == "QUESTLINE_UPDATE" and Clean(again) then ns.ForgetGameOffers() end
 			refreshSoon()
 		end)
 	end
-	U.Hear(listening, { "QUEST_LOG_UPDATE", "QUEST_WATCH_LIST_CHANGED", "SUPER_TRACKING_CHANGED", "MAP_EXPLORATION_UPDATED", "QUESTLINE_UPDATE", "MINIMAP_UPDATE_TRACKING" }, on and true or false)
+	U.Hear(listening, { "QUEST_LOG_UPDATE", "QUEST_WATCH_LIST_CHANGED", "SUPER_TRACKING_CHANGED", "MAP_EXPLORATION_UPDATED", "QUESTLINE_UPDATE", "QUEST_POI_UPDATE", "MINIMAP_UPDATE_TRACKING" }, on and true or false)
 end
 
 local function Button(parent, word, tip, run)
@@ -4395,11 +4402,11 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 		local back = (ui.stripFirstNow or 1) - (ui.stripShown or 1)
 		ui.stripFirst = back > 2 and back or 1
 		DrawStrip()
-	end, function() return L.ATLAS_STEPS_MORE end, 26)
+	end, function() return L.ATLAS_STEPS_MORE end)
 	ui.stripNext = Skin.SmallButton(ui.strip, ">", function()
 		ui.stripFirst = (ui.stripFirstNow or 1) + (ui.stripShown or 1)
 		DrawStrip()
-	end, function() return L.ATLAS_STEPS_MORE end, 26)
+	end, function() return L.ATLAS_STEPS_MORE end)
 	ui.stripPrev:Hide()
 	ui.stripNext:Hide()
 
@@ -4463,8 +4470,8 @@ end
 -- The game asked ahead of time -------------------------------------------------------------------------------------
 -- After the login, a change of zone, a quest taken or an objective gone forward, the quests of the map you are on, then of the
 -- other maps of your journal, are asked softly with the atlas closed (a hundred and fifty cells a frame at most, a millisecond),
--- so that it opens at once. Nothing in a fight, on a flight, in a loading screen, or with the atlas off. A silence got this way is
--- never kept (nothing proves yet that the game answers with the atlas closed): the dump says what came of it.
+-- so that it opens at once. Nothing in a fight, on a flight, in a loading screen, or with the atlas off. A silence is never
+-- kept: the dump says what came of it.
 function Z.Now() return _G.GetTime and _G.GetTime() or 0 end
 
 function Z.AdvanceOn()
@@ -4534,6 +4541,7 @@ function Z.AdvanceStep()
 				local item = advance.list and table.remove(advance.list, 1)
 				if not item then
 					advance.list = nil
+					Z.GiveMapBack()
 					return
 				end
 				if not Z.shapes[item.game.key] then table.insert(advance.queue, Z.ShapeWork(item.quest, item.game, item.wide, item.tall, { 1, 3 }, 0)) end

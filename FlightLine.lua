@@ -13,7 +13,7 @@ local W = Wanderer
 local U = W and W.Util
 local Skin = W and W.Skin
 -- (the family's gold: its accents)
-local GOLD = Skin and (rawget(Skin, "SCREEN_COLORS") or Skin.COLORS).gold
+local GOLD = Skin and Skin.SCREEN_COLORS.gold
 local Safe, Clean = U and U.Safe, U and U.Clean
 
 local SPEED = 32 -- yards a second, a flight's

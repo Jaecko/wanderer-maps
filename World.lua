@@ -74,8 +74,8 @@ local function CountText()
 end
 
 local FISHING_LINE = 356 -- (the fishing skill's line)
-local PALETTE = Wanderer and Wanderer.Skin and rawget(Wanderer.Skin, "COLORS") or {}
-local GOOD, MIDDLE, LOW = PALETTE.good or { 0.56, 0.88, 0.64 }, PALETTE.gold or { 1, 0.82, 0 }, PALETTE.bad or { 0.95, 0.54, 0.49 }
+local PALETTE = Wanderer.Skin.COLORS
+local GOOD, MIDDLE, LOW = PALETTE.good, PALETTE.gold, PALETTE.bad
 
 -- Your fishing skill (nil: you do not fish).
 local function FishingSkill()

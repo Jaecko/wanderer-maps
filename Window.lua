@@ -19,6 +19,7 @@ local WIDTH, ROWS, MOST_ROWS = 520, 10, 30
 local FOOT, NEAREST_GAP = 30, 8 -- (the foot's buttons' height, the room between the nearest places and the list)
 local LOOK_EVERY = 2 -- seconds between two distances while shown
 local GAME_LINE = 8 -- (the game look: the tabs' frame from the window's top, their art standing a little over it)
+local TABS_AT = 35 -- (Wanderer's look: the tabs' rule under the heading, 5 of air over the tabs)
 
 local window, tabs, list, here, clear, nearest, kept, sorter, removeSome, arrowButton, Measure
 local tab = "route"
@@ -84,10 +85,10 @@ local function PlaceNearest(width)
 	local left = U.Measure(nearest.label, "GetStringWidth", 60) + 6
 	if nearest.empty:IsShown() then
 		nearest.empty:SetWidth(math.max(60, width - left))
-		return math.max(20, 4 + math.ceil(U.Measure(nearest.empty, "GetStringHeight", 12)))
+		return math.max(Skin.BUTTON.small, 4 + math.ceil(U.Measure(nearest.empty, "GetStringHeight", 12)))
 	end
 	local line = Skin.Flow(nearest, nearest.list, left, 0, math.max(60, width - left), 4, 8)
-	return math.max(20, line)
+	return math.max(Skin.BUTTON.small, line)
 end
 
 local function DrawNearest()
@@ -178,8 +179,8 @@ end
 -- Its first height: the heading, the tabs, ten rows, the nearest places on a line, the foot.
 local function FirstHeight()
 	local margin = Skin.Margin() + 8
-	local head = Skin.GameWindows() and GAME_LINE or margin + 30
-	return margin + head + 30 + 10 + 18 + ROWS * Skin.ROW.normal + NEAREST_GAP + 20 + 8 + FOOT + margin
+	local head = Skin.GameWindows() and GAME_LINE or TABS_AT
+	return margin + head + 30 + 10 + 18 + ROWS * Skin.ROW.normal + NEAREST_GAP + Skin.BUTTON.small + 8 + FOOT + margin
 end
 
 local function Build(self)
@@ -188,14 +189,18 @@ local function Build(self)
 	tabs = Skin.Tabs(self, { { "route", L.TAB_ROUTE }, { "notes", L.TAB_NOTES } }, ShowTab)
 	-- (the game look: the heading in the game's bar, the tabs on the top line standing on the game's divider)
 	local game = Skin.GameWindows()
-	self.head = game and GAME_LINE or margin + 30
+	-- (in Wanderer's look the rule TABS_AT under the heading, the tabs on it: head, their top under the margin)
+	self.head = game and GAME_LINE or self.bodyTop - 14 + TABS_AT - 30 - margin
 	if game then
 		tabs:SetPoint("TOPLEFT", self, "TOPLEFT", margin, -GAME_LINE)
 		local base = Skin.Rule(self)
 		base:SetPoint("TOPLEFT", tabs, "BOTTOMLEFT", 0, 0)
 		base:SetPoint("TOPRIGHT", self, "TOPRIGHT", -margin, -(GAME_LINE + 30))
 	else
-		tabs:SetPoint("TOPLEFT", self.title, "BOTTOMLEFT", 0, 0)
+		local base = Skin.Rule(self)
+		base:SetPoint("TOPLEFT", self.title, "BOTTOMLEFT", 0, -TABS_AT)
+		base:SetPoint("RIGHT", self, "RIGHT", -margin, 0)
+		tabs:SetPoint("BOTTOMLEFT", base, "TOPLEFT", 0, 0)
 	end
 	tabs:SetPoint("RIGHT", self, "RIGHT", -margin, 0)
 	list = Skin.Table(self, {
@@ -251,7 +256,7 @@ local function Build(self)
 	end, L.SORT_TIP, here:GetHeight())
 	sorter:SetPoint("RIGHT", removeSome, "LEFT", -8, 0)
 	nearest = CreateFrame("Frame", nil, self)
-	nearest:SetHeight(20)
+	nearest:SetHeight(Skin.BUTTON.small)
 	nearest:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", margin, margin + here:GetHeight() + 8)
 	nearest.label = Skin.Text(nearest, "GameTooltipTextSmall", "muted")
 	nearest.label:SetPoint("TOPLEFT", 0, -4)
@@ -268,7 +273,7 @@ local function Build(self)
 			if not shown.place then return nil end
 			return { shown.place.title, (U.MapName(shown.place.map) or "") .. U.SEPARATOR .. L.DISTANCE:format(math.floor(shown.distance + 0.5)),
 				ns.TipLine(L.SERVICE_PIN_TIP, "blue") }
-		end, 20)
+		end)
 		button:Fit()
 		button:Hide()
 		nearest.buttons[kind] = button
@@ -373,7 +378,7 @@ end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (API 38: Util.MapKind, Util.Library, Skin.WholeTip)
-	if (W.API or 1) < 43 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
+	if (W.API or 1) < 44 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
 	W.RegisterExtension({
 		key = "maps",
 		addon = ADDON,
