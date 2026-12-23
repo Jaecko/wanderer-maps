@@ -266,7 +266,8 @@ local function GlideStep(elapsed)
 end
 
 -- The new map is drawn whole and placed: it glides there from where the map left (from) showed it.
-local function StartGlide(from)
+-- lookX, lookY: the place under the mouse, which stays there.
+local function StartGlide(from, lookX, lookY)
 	if not (ui.ghost and from.wide) then return end
 	local s1, x1, y1 = Scale(), offsetX, offsetY
 	if not DrawArt(ghost, from.map) then return end
@@ -282,8 +283,9 @@ local function StartGlide(from)
 		s0 = s1 * 0.94
 		x0, y0 = x1 + mapWide * (s1 - s0) / 2, y1 + mapTall * (s1 - s0) / 2
 	end
-	-- The place looked at, on the new map: the zone left when going out (smaller than the new map), else the new map's middle.
-	local fx, fy = 0.5, 0.5
+	-- The place looked at, on the new map: the zone left when going out (smaller than the new map), else the place under the mouse, else the
+	-- new map's middle.
+	local fx, fy = lookX or 0.5, lookY or 0.5
 	if tie and tie.k < 1 then
 		fx = (tie.dx + from.wide * tie.k / 2) / mapWide
 		fy = (tie.dy + from.tall * tie.k / 2) / mapTall
@@ -398,8 +400,8 @@ local function DrawFloors()
 end
 
 -- smooth: glides there from the map shown (a click on a zone, back out, the wheel), else shown at once.
--- cx, cy (out to the map around, by the wheel): that map one notch out of the one left, not whole, what is under the
--- mouse kept under it.
+-- cx, cy (by the wheel): out to the map around, one notch out of the one left; into a zone, a notch closer; not whole
+-- either way, what is under the mouse kept under it.
 function ns.AtlasSetMap(id, smooth, cx, cy)
 	if not id or not MapInfo(id) then return false end
 	local before = map
@@ -438,6 +440,25 @@ function ns.AtlasSetMap(id, smooth, cx, cy)
 		offsetX = cx - (x0 + u * (x1 - x0)) * mapWide * Scale()
 		offsetY = cy - (y0 + v * (y1 - y0)) * mapTall * Scale()
 	end
+	local lookX, lookY
+	if from and cx and not x0 and map ~= before and Inside(map, before) then
+		x0, x1, y0, y1 = RectOn(map, before)
+		if x0 then
+			-- (the zone a notch closer than the map left showed it: never whole, which would step back or move what is looked at;
+			-- a small one, still far from filling the canvas: whole, already much closer)
+			local wanted = from.scale * (x1 - x0) * from.wide * (ZOOMS[2] / ZOOMS[1]) / (mapWide * fit)
+			if wanted >= DIVE_FILL then
+				zoom = ZOOMS[#ZOOMS]
+				for at = #ZOOMS, 2, -1 do
+					if ZOOMS[at] >= wanted - 0.001 then zoom = ZOOMS[at] end
+				end
+				zoomGoal = zoom
+				lookX = math.max(0, math.min(1, ((cx - from.x) / (from.wide * from.scale) - x0) / (x1 - x0)))
+				lookY = math.max(0, math.min(1, ((cy - from.y) / (from.tall * from.scale) - y0) / (y1 - y0)))
+				offsetX, offsetY = cx - lookX * mapWide * Scale(), cy - lookY * mapTall * Scale()
+			end
+		end
+	end
 	Apply()
 	-- (a dungeon's floor looked at: the one opened next time there, until you stand on another)
 	if ns.Underground and ns.Underground.IsDungeon(map) then Db().floor = map end
@@ -449,7 +470,7 @@ function ns.AtlasSetMap(id, smooth, cx, cy)
 	end
 	DrawFloors()
 	ns.AtlasMapChanged()
-	if from and map ~= before then StartGlide(from) end
+	if from and map ~= before then StartGlide(from, lookX, lookY) end
 	return true
 end
 
@@ -477,7 +498,7 @@ local function Wheel(direction, cx, cy)
 			local closer = fit * ZOOMS[math.min(#ZOOMS, index + 1)]
 			local x0, x1, y0, y1 = RectOn(child, map)
 			local fill = x0 and math.max((x1 - x0) * mapWide * closer / ui.clip:GetWidth(), (y1 - y0) * mapTall * closer / ui.clip:GetHeight()) or 0
-			if (fill >= DIVE_FILL or index >= #ZOOMS) and ns.AtlasSetMap(child, true) then return end
+			if (fill >= DIVE_FILL or index >= #ZOOMS) and ns.AtlasSetMap(child, true, cx, cy) then return end
 		end
 	end
 	Notch(direction, cx, cy)
