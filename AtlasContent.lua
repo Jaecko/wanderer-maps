@@ -51,6 +51,7 @@ local SHADOW_ALPHA, SHADOW_EXTRA = 0.6, 2.4 -- the dark line under each light on
 -- A creature's habitat (Wanderer Bestiary): the same soft zones, in the red of enemies, a clear red edge.
 local HABITAT_COLOR, HABITAT_EDGE = { 0.86, 0.24, 0.2 }, { 1, 0.5, 0.42 }
 local HABITAT_FILL = 0.24
+local ROUND_COLOR = { 1, 0.78, 0.7 } -- (the round it walks, over its zones)
 local LINE_STEP = 2 -- the outlines: cells between two points
 local LINE_WIDTH, LINE_WIDTH_CHOSEN = 1.2, 2.2 -- pixels on the screen
 local LINE_ALPHA, LINE_ALPHA_OTHER = 0.85, 0.35 -- (one quest chosen: the outlines of the others step back)
@@ -221,7 +222,7 @@ end
 
 local function Add(list, data) list[#list + 1] = data end
 
--- A creature's habitat (Wanderer Bestiary): { id, title, list = { { map, points } } }, drawn as soft dots on its
+-- A creature's habitat (Wanderer Bestiary): { id, title, list = { { map, points, rounds } } }, drawn as soft dots on its
 -- maps until the atlas closes or another one is asked for.
 local habitat
 
@@ -903,6 +904,40 @@ local function Clip(x1, y1, x2, y2)
 	return x1 + dx * low, y1 + dy * low, x1 + dx * high, y1 + dy * high
 end
 
+-- A creature's rounds on the map shown: a clear stroke over a dark one, under the pins.
+local function DrawRounds()
+	ui.rounds = ui.rounds or {}
+	local used, map = 0, ns.AtlasMap()
+	local function Stroke(ax, ay, bx, by, width, layer, r, g, b, alpha)
+		used = used + 1
+		local line = ui.rounds[used]
+		if not line then
+			line = ui.overlay:CreateLine(nil, "BORDER")
+			ui.rounds[used] = line
+		end
+		line:SetDrawLayer("BORDER", layer)
+		line:SetThickness(width)
+		line:SetColorTexture(r, g, b, alpha)
+		line:SetStartPoint("TOPLEFT", ui.overlay, ax, -ay)
+		line:SetEndPoint("TOPLEFT", ui.overlay, bx, -by)
+		line:Show()
+	end
+	for _, part in ipairs(habitat and habitat.list or {}) do
+		for _, path in ipairs(part.map == map and part.rounds or {}) do
+			for at = 2, #path do
+				local x1, y1, x2, y2 = Clip(path[at - 1][1], path[at - 1][2], path[at][1], path[at][2])
+				if x1 then
+					local ax, ay = ns.AtlasProject(x1, y1)
+					local bx, by = ns.AtlasProject(x2, y2)
+					Stroke(ax, ay, bx, by, 4, 1, 0, 0, 0, 0.55)
+					Stroke(ax, ay, bx, by, 2, 2, ROUND_COLOR[1], ROUND_COLOR[2], ROUND_COLOR[3], 1)
+				end
+			end
+		end
+	end
+	for at = used + 1, #ui.rounds do ui.rounds[at]:Hide() end
+end
+
 -- A place on the map shown even past its edges (the line toward a step in another zone): nil on another continent.
 local function Toward(place, map)
 	if place.map == map and place.x then return place.x, place.y end
@@ -1044,6 +1079,7 @@ function ns.AtlasPlacePins()
 	end
 	if titled[2] then ns.AtlasPruneLabels(titled) end
 	DrawRouteDots()
+	DrawRounds()
 	ns.AtlasPlaceZones()
 	ns.AtlasMoveMarks()
 	-- (the zones sit on the canvas and follow it; their thickness is set for the scale)
@@ -2595,7 +2631,7 @@ function ns.AtlasHoverZone(x, y)
 		if hoveredZone == "habitat" then return end
 		hoveredZone = "habitat"
 		local info = zones.quests.habitat
-		Skin.ShowTip(ui.clip, { { info.title, Skin.COLORS.bad[1], Skin.COLORS.bad[2], Skin.COLORS.bad[3] }, ns.TipLine(L.ATLAS_HABITAT_TIP, "muted") },
+		Skin.ShowTip(ui.clip, { { info.title, Skin.COLORS.bad[1], Skin.COLORS.bad[2], Skin.COLORS.bad[3] }, type(habitat.id) == "number" and Bestiary() and ns.TipLine(L.ATLAS_HABITAT_TIP, "muted") or nil },
 			ns.AtlasPadCursor() and "ANCHOR_RIGHT" or "ANCHOR_CURSOR")
 		return
 	end
@@ -3276,7 +3312,9 @@ function DrawOverview()
 		ui.kicker:SetText(Kick(L.ATLAS_HABITAT))
 		ui.placeTitle:SetText(habitat.title or "")
 		ui.placeTitle:SetTextColor(Skin.COLORS.bad[1], Skin.COLORS.bad[2], Skin.COLORS.bad[3])
-		ui.about:SetText(L.ATLAS_HABITAT_ABOUT)
+		local walked = false
+		for _, part in ipairs(habitat.list) do walked = walked or part.map == map and part.rounds ~= nil end
+		ui.about:SetText(walked and L.ATLAS_HABITAT_ABOUT .. " " .. L.ATLAS_HABITAT_ROUND or L.ATLAS_HABITAT_ABOUT)
 		ui.backButton:Show()
 		return
 	end

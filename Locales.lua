@@ -383,6 +383,7 @@ local LOCALES = {
 		DANGER_LEVEL = "lvl %d",
 		DANGER_STOP = "Stop warning of dangers",
 		DANGER_STOPPED = "The arrow no longer warns of dangers. The options of Wanderer Maps bring it back.",
+		ATLAS_HABITAT_ROUND = "The clear line is its round.",
 	},
 }
 ns.LOCALES = LOCALES

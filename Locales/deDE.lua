@@ -379,4 +379,5 @@ ns.LOCALES.deDE = {
 	DANGER_LEVEL = "St. %d",
 	DANGER_STOP = "Nicht mehr vor Gefahren warnen",
 	DANGER_STOPPED = "Der Pfeil warnt nicht mehr vor Gefahren. In den Optionen von Wanderer Maps schaltest du das wieder ein.",
+	ATLAS_HABITAT_ROUND = "Die helle Linie ist ihre Runde.",
 }

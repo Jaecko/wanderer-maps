@@ -379,4 +379,5 @@ ns.LOCALES.ptBR = {
 	DANGER_LEVEL = "nív. %d",
 	DANGER_STOP = "Não avisar mais dos perigos",
 	DANGER_STOPPED = "A seta não avisa mais dos perigos. As opções do Wanderer Maps reativam isso.",
+	ATLAS_HABITAT_ROUND = "A linha clara é a ronda dela.",
 }

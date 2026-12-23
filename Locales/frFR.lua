@@ -379,4 +379,5 @@ ns.LOCALES.frFR = {
 	DANGER_LEVEL = "niv. %d",
 	DANGER_STOP = "Ne plus prévenir des dangers",
 	DANGER_STOPPED = "La flèche ne prévient plus des dangers. Les options de Wanderer Maps la remettent.",
+	ATLAS_HABITAT_ROUND = "Le trait clair est sa ronde.",
 }

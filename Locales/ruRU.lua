@@ -379,4 +379,5 @@ ns.LOCALES.ruRU = {
 	DANGER_LEVEL = "ур. %d",
 	DANGER_STOP = "Не предупреждать об опасностях",
 	DANGER_STOPPED = "Стрелка больше не предупреждает об опасностях. Вернуть это можно в настройках Wanderer Maps.",
+	ATLAS_HABITAT_ROUND = "Светлая линия: её дозор.",
 }

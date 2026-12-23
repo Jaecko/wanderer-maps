@@ -379,4 +379,5 @@ ns.LOCALES.koKR = {
 	DANGER_LEVEL = "%d레벨",
 	DANGER_STOP = "위험 알림 끄기",
 	DANGER_STOPPED = "화살표가 더 이상 위험을 알리지 않습니다. Wanderer Maps 설정에서 다시 켤 수 있습니다.",
+	ATLAS_HABITAT_ROUND = "밝은 선은 순찰 경로입니다.",
 }

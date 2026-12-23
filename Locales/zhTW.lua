@@ -379,4 +379,5 @@ ns.LOCALES.zhTW = {
 	DANGER_LEVEL = "%d級",
 	DANGER_STOP = "不再提示危險",
 	DANGER_STOPPED = "箭頭不再提示危險。可在 Wanderer Maps 選項中重新開啟。",
+	ATLAS_HABITAT_ROUND = "亮線是牠的巡邏路線。",
 }

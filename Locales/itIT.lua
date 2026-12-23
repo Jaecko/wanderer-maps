@@ -379,4 +379,5 @@ ns.LOCALES.itIT = {
 	DANGER_LEVEL = "liv. %d",
 	DANGER_STOP = "Non avvisare più dei pericoli",
 	DANGER_STOPPED = "La freccia non avvisa più dei pericoli. Le opzioni di Wanderer Maps lo riattivano.",
+	ATLAS_HABITAT_ROUND = "La linea chiara è la sua ronda.",
 }

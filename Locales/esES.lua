@@ -379,4 +379,5 @@ ns.LOCALES.esES = {
 	DANGER_LEVEL = "niv. %d",
 	DANGER_STOP = "No avisar más de los peligros",
 	DANGER_STOPPED = "La flecha ya no avisa de los peligros. Las opciones de Wanderer Maps lo reactivan.",
+	ATLAS_HABITAT_ROUND = "La línea clara es su ronda.",
 }
