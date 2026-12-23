@@ -43,7 +43,7 @@ local function SaveNote(how)
 		-- (full: said, and the card stays with what you wrote)
 		if not step then return end
 		if place then ns.TouchNote(place) end
-		W.Print(L.ADDED_STEP:format(step.title))
+		W.Print(L.STEP_ADDED:format(step.title))
 	elseif place then
 		place.title = title
 		place.icon = card.sign ~= "place" and card.sign or nil
@@ -295,7 +295,7 @@ local function KeptCard(owner, index)
 	local function Still(fn) return function() if ns.KeptRoutes()[index] == kept then fn() end end end
 	Skin.ActionCard(owner, { title = kept.name, atCursor = true, width = 280, rows = {
 		{ text = L.KEPT_LOAD, glyph = "chevron", onClick = Still(function() ns.LoadKeptAsked(index) end) },
-		{ text = L.KEPT_RENAME, glyph = "pencil", onClick = Still(function()
+		{ text = L.RENAME, glyph = "pencil", onClick = Still(function()
 			Skin.AskText(L.KEPT_RENAME_ASK, kept.name, function(name) ns.RenameKept(index, name) end, ns.KEPT_LETTERS)
 		end) },
 		{ text = L.DELETE, glyph = "close", role = "bad", onClick = Still(function()

@@ -506,7 +506,7 @@ function ns.PlaceClick(place, info, quiet)
 		local added = ns.AddStep(place.map, place.x, place.y, place.title, info)
 		if added then
 			ns.TouchNote(place)
-			W.Print(L.ADDED_STEP:format(added.title))
+			W.Print(L.STEP_ADDED:format(added.title))
 		end
 		return true
 	end

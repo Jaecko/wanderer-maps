@@ -65,7 +65,7 @@ local function Entries()
 		for index, note in ipairs(ns.SortedNotes()) do
 			entries[#entries + 1] = { name = ns.NoteIconMarkup(note.icon) .. " " .. note.title, place = note, index = index,
 				color = ns.NoteOld(note) and Skin.COLORS.muted or nil,
-				tip = { note.title, U.MapName(note.map) or "", L[ns.NoteIconSpec(note.icon).word], not pad and L.ROW_KEYS_NOTE or nil } }
+				tip = { note.title, U.MapName(note.map) or "", L[ns.NoteIconSpec(note.icon).word], not pad and L.PLACE_KEYS or nil } }
 		end
 	end
 	return entries
@@ -373,7 +373,7 @@ end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (API 38: Util.MapKind, Util.Library, Skin.WholeTip)
-	if (W.API or 1) < 38 then return W.Print(L.NEEDS_WANDERER) end
+	if (W.API or 1) < 43 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
 	W.RegisterExtension({
 		key = "maps",
 		addon = ADDON,

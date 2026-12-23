@@ -880,7 +880,7 @@ end
 
 -- To the game's own map (it stays one click away; never in a fight, the game refuses it there).
 function ns.AtlasToGameMap()
-	if InCombatLockdown() then return W.Print(L.ATLAS_NOT_IN_FIGHT) end
+	if InCombatLockdown() then return W.Print(L.NOT_IN_FIGHT) end
 	if window then window:Hide() end
 	-- (a controller: the game's map is never asked for from here, it blocks the game's own actions. Already open behind
 	-- this window, it is simply seen again; closed, the button is the game's own key, padBinding.)

@@ -176,7 +176,7 @@ local function Edges(nodes, from)
 	local list = {}
 	local a = nodes[from]
 	local speed = WalkSpeed()
-	local weight, money = MoneyWeight(), Clean(Safe(GetMoney)) or 0
+	local weight, money = MoneyWeight(), U.Money()
 	for index, b in ipairs(nodes) do
 		if index ~= from and b.kind ~= "start" and b.kind ~= "hearth" and a.instance == b.instance then
 			if a.kind == "pass" or b.kind == "pass" then
@@ -452,7 +452,5 @@ end
 
 -- A time of arrival in words: "~2 min", "~1 h 05" (a minute at least).
 function ns.EtaWords(seconds)
-	local minutes = math.max(1, math.floor((tonumber(seconds) or 0) / 60 + 0.5))
-	if minutes >= 60 then return L.ETA_HOURS:format(math.floor(minutes / 60), minutes % 60) end
-	return L.ETA_MINUTES:format(minutes)
+	return "~" .. U.Duration(seconds)
 end

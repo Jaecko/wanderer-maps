@@ -132,7 +132,7 @@ function WandererMapsPinMixin:OnMouseClickAction(button)
 		local added = ns.AddStep(place.map, place.x, place.y, place.title)
 		if added then
 			ns.TouchNote(place)
-			W.Print(L.ADDED_STEP:format(added.title))
+			W.Print(L.STEP_ADDED:format(added.title))
 		end
 		return
 	end

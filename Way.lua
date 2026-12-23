@@ -105,7 +105,7 @@ function ns.Way(text)
 			local step, why = ns.AddStep(map, point.x, point.y, title)
 			if step then
 				made = made + 1
-				W.Print(L.ADDED_STEP:format(step.title))
+				W.Print(L.STEP_ADDED:format(step.title))
 			elseif why == "full" then
 				return made
 			end

@@ -519,7 +519,7 @@ local function AddRares(list, map)
 			for _, point in ipairs(points) do
 				if math.sqrt((point[1] - x) ^ 2 + (point[2] - y) ^ 2) > Rares.spread then wide = true end
 			end
-			local tip = { rare.name, rare.level and ns.TipLine(L.ATLAS_RARE_LEVEL:format(rare.level), "muted") or nil,
+			local tip = { rare.name, rare.level and ns.TipLine(L.LEVEL_SOME:format(rare.level), "muted") or nil,
 				ns.TipLine(U.UsingPad() and L.ATLAS_RARE_TIP_PAD or L.ATLAS_RARE_TIP, "blue") }
 			local place = { map = map, x = x, y = y, title = rare.name }
 			Add(list, { kind = "rare", rare = rare.id, place = place, x = x, y = y, title = rare.name, file = Rares.icon, level = 45, tip = tip })
@@ -2846,13 +2846,13 @@ function ns.AtlasPlaceCard(data, pin)
 	local place = data.place or (data.x and data.y and { map = ns.AtlasMap(), x = data.x, y = data.y, title = data.title }) or nil
 	local title = data.title
 	local rows = {
-		{ text = L.ATLAS_GO, glyph = "chevron", onClick = function() if place then ns.GoTo(place) end end },
+		{ text = L.GO_THERE, glyph = "chevron", onClick = function() if place then ns.GoTo(place) end end },
 		{ text = L.ATLAS_ADD_STEP, glyph = "plus", onClick = function() if place then ns.AddStep(place.map, place.x, place.y, title) end end },
 		{ text = L.ATLAS_NOTE, glyph = "star", onClick = function() if place then ns.NoteCard(place.map, place.x, place.y, data.note) end end },
 	}
 	-- (a controller: what Shift + click says with a mouse)
 	if place and U.UsingPad() then
-		rows[#rows + 1] = { text = L.ATLAS_SAY, glyph = "pencil", onClick = function() ns.ChatLink(place.map, place.x, place.y, title) end }
+		rows[#rows + 1] = { text = L.SAY_IN_CHAT, glyph = "pencil", onClick = function() ns.ChatLink(place.map, place.x, place.y, title) end }
 	end
 	-- (your own step or note: a way to take it away; added at the end, a list with a hole in it would stop there)
 	if data.kind == "step" then rows[#rows + 1] = { text = L.ATLAS_REMOVE_STEP, glyph = "close", onClick = function() ns.AtlasRemove(data) end } end
@@ -2870,7 +2870,7 @@ function ns.AtlasClick(button, x, y)
 	-- (Ctrl+click, as on the game's map: a pin there, here a step more of the route)
 	if IsControlKeyDown() then
 		local added = ns.AddStep(map, x, y)
-		if added then W.Print(L.ADDED_STEP:format(added.title)) end
+		if added then W.Print(L.STEP_ADDED:format(added.title)) end
 		return
 	end
 	local child = ns.AtlasChildAt(x, y)
@@ -2944,7 +2944,7 @@ local function SetWatched(id, on)
 				local count = log.GetNumQuestWatches and Clean(Safe(log.GetNumQuestWatches))
 				if not (most and type(count) == "number" and count < most) then
 					local words = _G.QUEST_WATCH_TOO_MANY
-					W.Print((most and type(words) == "string" and words:find("%d", 1, true)) and words:format(most) or L.ATLAS_WATCH_FULL)
+					W.Print((most and type(words) == "string" and words:find("%d", 1, true)) and words:format(most) or L.WATCH_FULL)
 				end
 			end
 		else
@@ -3302,7 +3302,7 @@ local function DrawList(list, entries, above, none)
 		if row then FillRow(row, entry) end
 	end
 	list.scroll:Set(#kept, fits, list.offset)
-	list.empty:SetText(listQuery:find("%S") and entries[1] and L.SEARCH_NOTHING or none)
+	list.empty:SetText(listQuery:find("%S") and entries[1] and L.NOTHING_FOUND or none)
 	list.empty:SetShown(kept[1] == nil)
 end
 
@@ -3444,15 +3444,11 @@ function DrawRewards(id)
 end
 
 local function ShareQuest(id)
-	if not U.ShareQuest(id) then W.Print(L.ATLAS_REFUSED) end
+	if not U.ShareQuest(id) then W.Print(L.QUEST_REFUSED) end
 end
 
 local function AbandonQuest(id, title)
-	local items = U.AbandonItems(id)
-	local question = L.ATLAS_ABANDON_ASK:format(title)
-	if items then question = question .. "\n" .. L.ABANDON_ITEMS:format(items) end
-	Skin.Ask(question, function()
-		if not U.AbandonQuest(id) then return W.Print(L.ATLAS_REFUSED) end
+	Skin.AskAbandon(id, title, function()
 		chosen, autoChosen = nil, false
 		ns.AtlasDrawPanel()
 	end)
@@ -3466,7 +3462,7 @@ function ns.AtlasQuestCard(id, title, data, row)
 	local rows = {}
 	if data and not data.noPlace and data.x then
 		local place = { map = ns.AtlasMap(), x = data.x, y = data.y, title = title }
-		rows[#rows + 1] = { text = L.ATLAS_GO, glyph = "chevron", onClick = function() ns.GoTo(place) end }
+		rows[#rows + 1] = { text = L.GO_THERE, glyph = "chevron", onClick = function() ns.GoTo(place) end }
 	end
 	local quests = Quests()
 	local shared = quests and quests.Actions and quests.Actions(id, title, "atlas")
@@ -3476,9 +3472,9 @@ function ns.AtlasQuestCard(id, title, data, row)
 		if ns.CanOpenQuest() then
 			rows[#rows + 1] = { text = L.ATLAS_OPEN_QUEST, glyph = "chevron", onClick = function() ns.OpenQuest(id) end }
 		end
-		rows[#rows + 1] = { text = L.ATLAS_SAY, glyph = "pencil", onClick = function() LinkQuest(id, title) end }
+		rows[#rows + 1] = { text = L.SAY_IN_CHAT, glyph = "pencil", onClick = function() LinkQuest(id, title) end }
 		if U.CanShareQuest(id) then rows[#rows + 1] = { text = L.ATLAS_SHARE, glyph = "plus", onClick = function() ShareQuest(id) end } end
-		rows[#rows + 1] = { text = L.ATLAS_ABANDON, glyph = "close", onClick = function() AbandonQuest(id, title or "") end }
+		rows[#rows + 1] = { text = L.ABANDON, glyph = "close", onClick = function() AbandonQuest(id, title or "") end }
 	end
 	local beside = row ~= nil and U.UsingPad()
 	Skin.ActionCard(beside and row or nil, { atCursor = not beside, title = title, rows = rows })
@@ -3695,7 +3691,7 @@ local function DrawResults()
 			ui.resultsMore.padIgnored = not paged
 			ui.resultsMore:ClearAllPoints()
 			ui.resultsMore:SetPoint("TOPLEFT", ground, "TOPLEFT", 0, -1 - #list * 23)
-			ui.resultsMore:SetLabel(Skin.Colorize(none and L.SEARCH_NOTHING or (more > 0 and "+" .. more or "<"), paged and "label" or "muted"))
+			ui.resultsMore:SetLabel(Skin.Colorize(none and L.NOTHING_FOUND or (more > 0 and "+" .. more or "<"), paged and "label" or "muted"))
 			ui.resultsMore:SetWidth(SEARCH_WIDTH)
 		end
 	end
@@ -3926,9 +3922,6 @@ local function DragStop()
 	end
 	ns.AtlasDrawStrip()
 end
-ns.AtlasDragStep = DragStart -- (tests)
-ns.AtlasDropStep = DragStop
-ns.AtlasDropPlace = DropPlace
 
 local function DrawStrip()
 	local route = ns.Route()
@@ -4203,9 +4196,7 @@ function ns.AtlasListen(on)
 			refreshSoon()
 		end)
 	end
-	for _, event in ipairs({ "QUEST_LOG_UPDATE", "QUEST_WATCH_LIST_CHANGED", "SUPER_TRACKING_CHANGED", "MAP_EXPLORATION_UPDATED", "QUESTLINE_UPDATE", "MINIMAP_UPDATE_TRACKING" }) do
-		if on then pcall(listening.RegisterEvent, listening, event) else pcall(listening.UnregisterEvent, listening, event) end
-	end
+	U.Hear(listening, { "QUEST_LOG_UPDATE", "QUEST_WATCH_LIST_CHANGED", "SUPER_TRACKING_CHANGED", "MAP_EXPLORATION_UPDATED", "QUESTLINE_UPDATE", "MINIMAP_UPDATE_TRACKING" }, on and true or false)
 end
 
 local function Button(parent, word, tip, run)
@@ -4355,7 +4346,7 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 	ui.mapList:SetPoint("BOTTOMRIGHT")
 	lists.map = BuildList(ui.mapList, ui.rows)
 	ui.lists = lists
-	ui.goButton = Skin.Button(card, L.ATLAS_GO, function() if ui.current then ns.GoTo(ui.current) end end, "main")
+	ui.goButton = Skin.Button(card, L.GO_THERE, function() if ui.current then ns.GoTo(ui.current) end end, "main")
 	ui.goButton:SetPoint("BOTTOMLEFT", 0, 62)
 	ui.goButton:SetWidth(rightWidth)
 	ui.addButton = Skin.SmallButton(card, L.ATLAS_ADD_STEP, function()
@@ -4381,7 +4372,7 @@ function ns.AtlasBuildContent(window, margin, top, rightWidth, strip)
 		if chosen and chosen.quest then ShareQuest(chosen.quest) end
 	end, L.ATLAS_SHARE_DESC)
 	ui.shareButton:SetPoint("LEFT", ui.openButton, "RIGHT", 6, 0)
-	ui.abandonButton = Skin.SmallButton(card, L.ATLAS_ABANDON, function()
+	ui.abandonButton = Skin.SmallButton(card, L.ABANDON, function()
 		if chosen and chosen.quest then AbandonQuest(chosen.quest, chosen.title) end
 	end, L.ATLAS_ABANDON_DESC)
 	ui.abandonButton:SetPoint("BOTTOMRIGHT", 0, 6)
