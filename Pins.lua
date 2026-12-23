@@ -221,8 +221,13 @@ function Route:Draw()
 	if youX and points[1] and points[1].current then list[1] = { youX, youY } end
 	for _, point in ipairs(points) do list[#list + 1] = point end
 	local count = 0
+	local bad = Skin.COLORS.bad
 	for index = 1, #list - 1 do
 		local a, b = list[index], list[index + 1]
+		-- (what is too strong for you on the way: red dots, Danger.lua)
+		local wax, way, continent = ns.WorldOf(mapID, a[1], a[2])
+		local wbx, wby = ns.WorldOf(mapID, b[1], b[2])
+		local danger = wax and wbx and ns.DangerLook(continent)
 		local dx, dy = (b[1] - a[1]) * width, (b[2] - a[2]) * height
 		local spaces = ns.DotSpaces(math.sqrt(dx * dx + dy * dy) * toScreen, yardsPerPixel)
 		-- (the ends are the pins: the dots between them)
@@ -231,10 +236,11 @@ function Route:Draw()
 			local dot = self.dots[count]
 			if not dot then
 				dot = self:CreateTexture(nil, "ARTWORK")
-				dot:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.85)
 				self.dots[count] = dot
 			end
 			local share = at / spaces
+			local color = danger and danger(wax + (wbx - wax) * share, way + (wby - way) * share) and bad or GOLD
+			dot:SetColorTexture(color[1], color[2], color[3], 0.85)
 			dot:SetSize(size, size)
 			dot:ClearAllPoints()
 			dot:SetPoint("CENTER", self, "TOPLEFT", (a[1] + (b[1] - a[1]) * share) * width, -(a[2] + (b[2] - a[2]) * share) * height)

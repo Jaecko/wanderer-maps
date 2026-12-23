@@ -267,6 +267,13 @@ local function StepPart(followed, distance)
 	return L.STEP_SHORT:format(route.current, #route.steps) .. (total and (U.SEPARATOR .. L.ETA_ALL:format(ns.EtaWords(total))) or "")
 end
 
+-- What is too strong for you on the line, under the distance (Danger.lua): its level and how far, then the calmer side.
+local function DangerPart(danger)
+	if not danger then return "" end
+	local words, side = ns.DangerWords(danger)
+	return "\n" .. Skin.ScreenColorize(words, "bad") .. (side and "\n" .. Skin.ScreenColorize(side, "muted") or "")
+end
+
 -- Quiet when on course (an option): walking straight to it for a few seconds, the arrow fades; at once back
 -- when you turn away, stop, or come near.
 local function Quiet(onCourse)
@@ -355,6 +362,7 @@ local function Look()
 	arrow.title:SetText(head)
 	arrow.sub:SetText(sub)
 	arrow.steps:SetText(StepPart(followed))
+	arrow.danger = nil
 	-- (a step just reached: a check, a moment)
 	local arrived = not corpse and GetTime() < arrivedUntil
 	arrow.check:SetShown(arrived)
@@ -380,9 +388,12 @@ local function Look()
 	local onCourse, alpha = Heading(angle)
 	local near = distance < reach * 3
 	arrow.texture:SetAlpha(near and NEAR_ALPHA or alpha)
-	arrow.distance:SetText(ns.DistanceWords(followed, distance, flying) .. EtaPart(followed, distance))
+	-- (the careful way: what waits on the line, before you are in it; the arrow stays plain to see meanwhile)
+	local danger = not (near or flying) and ns.DangerAhead(followed) or nil
+	arrow.danger = danger
+	arrow.distance:SetText(ns.DistanceWords(followed, distance, flying) .. EtaPart(followed, distance) .. DangerPart(danger))
 	arrow.steps:SetText(StepPart(followed, distance))
-	Quiet(onCourse and not near and not flying)
+	Quiet(onCourse and not near and not flying and not danger)
 	Present(shown)
 	-- (the corpse reached: nothing to tick, the arrow waits for the resurrection)
 	-- (a companion followed is never reached; a crossing is reached once you stand in the zone it leads to)
@@ -495,7 +506,7 @@ local function Create()
 	arrow.distance:SetWidth(WIDTH - 8)
 	arrow.distance:SetJustifyH("CENTER")
 	arrow.distance:SetWordWrap(true)
-	arrow.distance:SetMaxLines(2)
+	arrow.distance:SetMaxLines(4)
 	-- (the step's number and the whole route's time, quieter, under the distance)
 	arrow.steps = Skin.ScreenText(arrow, "GameFontHighlightSmall", "muted")
 	arrow.steps:SetPoint("BOTTOM", arrow, "BOTTOM", 0, 2)
@@ -505,7 +516,8 @@ local function Create()
 	-- (it says it points as the crow flies: the roads and passes are yours to find, a choice and not a fault)
 	-- (a name longer than its two lines: said whole first)
 	Skin.Tooltip(arrow, function(self)
-		return Skin.WholeTip(self.title, (self.elsewhere and (L.ARROW_TIP .. "\n" .. L.ARROW_MAP_TIP) or L.ARROW_TIP) .. "\n" .. L.ARROW_CROW)
+		local danger = self.danger and ns.DangerTip(self.danger) .. "\n" or ""
+		return Skin.WholeTip(self.title, danger .. (self.elsewhere and (L.ARROW_TIP .. "\n" .. L.ARROW_MAP_TIP) or L.ARROW_TIP) .. "\n" .. L.ARROW_CROW)
 	end, "ANCHOR_BOTTOM")
 	driver = CreateFrame("Frame")
 	driver:SetScript("OnUpdate", function(_, elapsed)

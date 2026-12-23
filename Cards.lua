@@ -180,6 +180,14 @@ function ns.ArrowCard()
 	end
 	-- (a companion of your group followed instead of the route: "Follow X", "Stop following X")
 	for _, row in ipairs(ns.FollowRows and ns.FollowRows() or {}) do rows[#rows + 1] = row end
+	-- (a danger on the way told right now: no more of them, the option's own word)
+	if ns.DangerAhead(ns.Followed()) then
+		rows[#rows + 1] = { text = L.DANGER_STOP, run = function()
+			ns.Settings().careful = false
+			ns.Changed()
+			W.Print(L.DANGER_STOPPED)
+		end }
+	end
 	if not rows[1] then rows = nil end
 	arrowCard:Fill({ title = step and ns.StepWords(step) or L.NO_STEP,
 		now = step and #route.steps > 1 and L.STEP_OF:format(route.current, #route.steps) or nil, tiles = tiles, rows = rows })

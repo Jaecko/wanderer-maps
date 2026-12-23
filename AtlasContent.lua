@@ -27,6 +27,7 @@ local MAX_REWARDS, REWARD_SIZE = 12, 28
 local REWARD_ROOM = 7 * (REWARD_SIZE + 4) -- (more than seven: smaller, all on the line)
 local HEADER_LEFT = 118 -- (the trail of maps, after the window's title)
 local DOT_GAP = 12
+local DANGER_GAP = 4 -- dots of the route's line
 local GRID_WIDE = 200 -- the zones' grid: cells across a map
 local ZONE_REACH, ZONE_LEVEL = 10, 0.31 -- a creature's habitat: how far a pack counts (cells), the height where a zone stops
 -- The zones of a quest (the game's way: each place of what is left to do has its own area, close places make one, far
@@ -927,9 +928,19 @@ local function DrawRouteDots()
 	local route = ns.Route()
 	-- (a creature's habitat shown: the map is its alone)
 	if HabitatHere() then map = nil end
-	local function Dots(x1, y1, x2, y2)
+	-- (what is too strong for you on a walk: its dots red, its level told where each stretch begins)
+	local bad, words = Skin.COLORS.bad, 0
+	ui.dangers = ui.dangers or {}
+	local function Dots(x1, y1, x2, y2, walked)
 		local ax, ay, bx, by = Clip(x1, y1, x2, y2)
 		if not ax then return end
+		local wax, way, continent, wbx, wby, danger
+		local calm = DANGER_GAP
+		if walked then
+			wax, way, continent = ns.WorldOf(map, ax, ay)
+			wbx, wby = ns.WorldOf(map, bx, by)
+			danger = wax and wbx and ns.DangerLook(continent)
+		end
 		local p1x, p1y = ns.AtlasProject(ax, ay)
 		local p2x, p2y = ns.AtlasProject(bx, by)
 		local length = math.sqrt((p2x - p1x) ^ 2 + (p2y - p1y) ^ 2)
@@ -939,25 +950,49 @@ local function DrawRouteDots()
 			local dot = ui.dots[used]
 			if not dot then
 				dot = ui.overlay:CreateTexture(nil, "ARTWORK")
-				dot:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.9)
 				dot:SetSize(4, 4)
 				ui.dots[used] = dot
 			end
 			local share = at / (count + 1)
 			dot:ClearAllPoints()
 			dot:SetPoint("CENTER", ui.overlay, "TOPLEFT", p1x + (p2x - p1x) * share, -(p1y + (p2y - p1y) * share))
+			local level = danger and danger(wax + (wbx - wax) * share, way + (wby - way) * share)
+			local color = level and bad or GOLD
+			dot:SetColorTexture(color[1], color[2], color[3], 0.9)
 			dot:Show()
+			-- (a stretch begins after a few calm dots: its level not told again at each small gap)
+			if level and calm >= DANGER_GAP then
+				words = words + 1
+				local word = ui.dangers[words]
+				if not word then
+					-- (a dark ground: read whatever the map behind)
+					local under = ui.overlay:CreateTexture(nil, "BORDER")
+					word = Skin.ScreenText(ui.overlay, "GameTooltipTextSmall", "bad")
+					word.under = under
+					word.under:SetColorTexture(0, 0, 0, 0.7)
+					word.under:SetPoint("TOPLEFT", word, "TOPLEFT", -4, 2)
+					word.under:SetPoint("BOTTOMRIGHT", word, "BOTTOMRIGHT", 4, -2)
+					ui.dangers[words] = word
+				end
+				word:SetText(L.DANGER_LEVEL:format(level))
+				word:ClearAllPoints()
+				-- (beside the line, on its lower side, never on its dots)
+				word:SetPoint((p2y - p1y) * (p2x - p1x) < 0 and "TOPLEFT" or "TOPRIGHT", dot, "BOTTOM", 0, -8)
+				word:Show()
+				word.under:Show()
+			end
+			calm = level and 0 or calm + 1
 		end
 	end
 	ns.atlasLine = nil -- (the points the line went through, for the atlas dump)
 	if map and Shown("route") then
 		local last = youAt and { youAt[1], youAt[2] } or nil
 		ns.atlasLine = {}
-		local function Through(place, jump)
+		local function Through(place, jump, walked)
 			local x, y = Toward(place, map)
 			ns.atlasLine[#ns.atlasLine + 1] = (place.name or place.title or "?") .. " " .. tostring(x) .. "," .. tostring(y)
 			if x and y then
-				if last and not jump then Dots(last[1], last[2], x, y) end
+				if last and not jump then Dots(last[1], last[2], x, y, walked) end
 				last = { x, y }
 			else
 				last = nil
@@ -968,7 +1003,7 @@ local function DrawRouteDots()
 		if current and not current.done and ns.CurrentLeg() and route.legs then
 			for at = route.leg or 1, #route.legs do
 				local leg = route.legs[at]
-				if leg.target ~= "goal" then Through(leg, leg.kind == "hearth") elseif leg.kind == "hearth" then last = nil end
+				if leg.target ~= "goal" then Through(leg, leg.kind == "hearth", leg.kind == "walk") elseif leg.kind == "hearth" then last = nil end
 			end
 		end
 		for number, step in ipairs(route.steps) do
@@ -976,7 +1011,7 @@ local function DrawRouteDots()
 				local x, y = Toward(step, map)
 				ns.atlasLine[#ns.atlasLine + 1] = "step " .. number .. " " .. tostring(x) .. "," .. tostring(y)
 				if x and y then
-					if last then Dots(last[1], last[2], x, y) end
+					if last then Dots(last[1], last[2], x, y, true) end
 					last = { x, y }
 				else
 					last = nil
@@ -985,6 +1020,10 @@ local function DrawRouteDots()
 		end
 	end
 	for at = used + 1, #ui.dots do ui.dots[at]:Hide() end
+	for at = words + 1, #ui.dangers do
+		ui.dangers[at]:Hide()
+		ui.dangers[at].under:Hide()
+	end
 end
 ns.AtlasClipLine = Clip -- (tests)
 

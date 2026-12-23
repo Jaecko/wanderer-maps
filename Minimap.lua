@@ -229,7 +229,6 @@ local function Dot(index)
 	if dot then return dot end
 	dot = overlay:CreateTexture(nil, "ARTWORK")
 	dot:SetSize(DOT, DOT)
-	dot:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], DOT_ALPHA)
 	dots[index] = dot
 	return dot
 end
@@ -503,12 +502,18 @@ local function Look()
 	-- (its dots as its length asks: the minimap's reach over its pixels is its scale; its two ends always)
 	local count = 0
 	if x then
+		-- (what is too strong for you on the way: that stretch's dots red, Danger.lua)
+		local to, bad = leg or step, W.Skin.COLORS.bad
+		local danger = ns.DangerAhead({ map = to.map, x = to.x, y = to.y, leg = leg })
+		local yards = math.sqrt(x * x + y * y) * radius / math.max(1, half - EDGE)
 		local spaces = ns.DotSpaces(math.sqrt(x * x + y * y), radius / math.max(1, half - EDGE))
 		for index = 0, spaces do
 			local share = index / spaces
 			local dot = Dot(index + 1)
 			dot:ClearAllPoints()
 			dot:SetPoint("CENTER", Minimap, "CENTER", x * share, y * share)
+			local color = danger and yards * share >= danger.yards and yards * share <= danger.to and bad or GOLD
+			dot:SetColorTexture(color[1], color[2], color[3], DOT_ALPHA)
 			dot:Show()
 		end
 		count = spaces + 1

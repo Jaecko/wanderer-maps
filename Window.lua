@@ -380,7 +380,7 @@ function ns.Init()
 		slash = "/wmaps",
 		title = L.ADDON,
 		news = L.NEWS_LINES,
-		defaults = { enabled = true, followGame = true, gps = true, boats = true, gamePin = true, minimap = true, arrow = true, arrowQuiet = true,
+		defaults = { enabled = true, followGame = true, gps = true, boats = true, gamePin = true, minimap = true, arrow = true, arrowQuiet = true, careful = true,
 			world = true, unexplored = true, explored = true, zoneFacts = true, services = false, flightNotice = false,
 			hearth = false, passages = true, travel = "balanced", atlas = true, flightLine = true, corpse = true, noteRadius = 250, atlasOthers = true, gather = true,
 			gatherFree = 22, gatherNear = 30, gatherMost = 15, gatherRespawn = 10, gatherEmpty = true },
@@ -413,6 +413,11 @@ function ns.Init()
 			o.Under(o.Slider("MAPS_NOTE_RADIUS", L.NOTE_RADIUS, "maps.noteRadius", L.DISTANCE, ns.RefreshMinimap), minimapRow,
 				o.IsOn("maps", "minimap"))
 
+			-- (what is too strong for you on the way: on the arrow, and in red on the route's line)
+			Check("careful", L.CAREFUL, L.CAREFUL_DESC, function()
+				ns.ForgetDanger()
+				ns.Changed()
+			end)
 			-- (boats and the hearthstone only matter to the guided route)
 			o.Header(L.SECTION_ROUTE)
 			local gps = Check("gps", L.GPS, L.GPS_DESC, ns.Replan)
