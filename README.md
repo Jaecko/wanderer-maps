@@ -1,7 +1,7 @@
 # Wanderer Maps
 
 A route with steps, notes on the world map, an arrow on the screen. Made for World of Warcraft Forever.
-An extension of [Wanderer](https://github.com/Jaecko/wanderer): it needs Wanderer 1.4.253 or later.
+A module of [Wanderer](https://github.com/Jaecko/wanderer): it comes with it, in the same download and with the same version.
 
 - A route with steps: from your notes, from where you stand (a key), from the places of [Wanderer Quests](https://github.com/Jaecko/wanderer-quests) ("Go there", "Add to the route", a whole "Quest route" through a place's quests). Each step says what to do there (take a quest, hand it in), opens its quest in one click and ticks itself once done. An arrow follows the step, gold on course and amber when it is behind you, with the distance, the time of arrival ("~2 min") and the step's number with the whole route's time; reached, the next one; the last one ends the route. It points as the crow flies.
 - Routes kept: the route followed kept under a name (a round of herbs, of mailboxes), followed again later, renamed or removed.

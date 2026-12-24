@@ -1,22 +1,6 @@
-# BigWigs packager: the zip is the addon folder "WandererMaps", the changelog of the version is CHANGELOG.md
-# (written at each release from the full changelog).
+# A module of Wanderer: packaged with it, from github.com/Jaecko/wanderer (its .pkgmeta takes this repository at the
+# version published). Nothing is published from here.
 package-as: WandererMaps
-
-manual-changelog:
-  filename: CHANGELOG.md
-  markup-type: markdown
 
 ignore:
   - README.md
-
-# Libraries: fetched by the packager (they place the minimap pins). Kept out of the repository (.gitignore).
-externals:
-  Libs/LibStub: https://repos.wowace.com/wow/libstub/trunk
-  Libs/CallbackHandler-1.0: https://repos.wowace.com/wow/callbackhandler/trunk/CallbackHandler-1.0
-  Libs/HereBeDragons:
-    url: https://github.com/Nevcairiel/HereBeDragons
-    tag: 2.18-release
-
-# Shown on CurseForge: Wanderer Maps needs Wanderer.
-required-dependencies:
-  - wanderer
