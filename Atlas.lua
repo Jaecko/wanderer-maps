@@ -266,7 +266,7 @@ local function GlideStep(elapsed)
 end
 
 -- The new map is drawn whole and placed: it glides there from where the map left (from) showed it.
--- lookX, lookY: the place under the mouse, which stays there.
+-- lookX, lookY: the place under the mouse on the new map, which stays there, in or out.
 local function StartGlide(from, lookX, lookY)
 	if not (ui.ghost and from.wide) then return end
 	local s1, x1, y1 = Scale(), offsetX, offsetY
@@ -283,10 +283,10 @@ local function StartGlide(from, lookX, lookY)
 		s0 = s1 * 0.94
 		x0, y0 = x1 + mapWide * (s1 - s0) / 2, y1 + mapTall * (s1 - s0) / 2
 	end
-	-- The place looked at, on the new map: the zone left when going out (smaller than the new map), else the place under the mouse, else the
-	-- new map's middle.
+	-- The place looked at, on the new map: the one under the mouse, else the zone left when going out (smaller than the new map), else
+	-- the new map's middle.
 	local fx, fy = lookX or 0.5, lookY or 0.5
-	if tie and tie.k < 1 then
+	if tie and tie.k < 1 and not lookX then
 		fx = (tie.dx + from.wide * tie.k / 2) / mapWide
 		fy = (tie.dy + from.tall * tie.k / 2) / mapTall
 	end
@@ -407,7 +407,7 @@ function ns.AtlasSetMap(id, smooth, cx, cy)
 	local before = map
 	-- (where the map left lies on the canvas now, even halfway through a glide: the next one starts from there)
 	local from = smooth and before and window and window:IsShown() and mapWide
-		and { map = before, wide = mapWide, tall = mapTall, scale = Scale(), x = offsetX, y = offsetY } or nil
+		and { map = before, wide = mapWide, tall = mapTall, scale = Scale(), goal = fit * zoomGoal, x = offsetX, y = offsetY } or nil
 	StopGlide()
 	map = id
 	while not DrawTiles() do
@@ -425,22 +425,23 @@ function ns.AtlasSetMap(id, smooth, cx, cy)
 	FitToCanvas()
 	zoom, zoomGoal = ZOOMS[1], ZOOMS[1]
 	offsetX, offsetY = 0, 0
+	local lookX, lookY
 	local x0, x1, y0, y1
 	if from and cx and Inside(before, map) then x0, x1, y0, y1 = RectOn(before, map) end
 	if x0 then
-		-- (the map left, a notch smaller than it was on the screen: the closest notch of this map that shows it so, or less)
-		local wanted = from.scale * from.wide / (ZOOMS[2] / ZOOMS[1]) / ((x1 - x0) * mapWide * fit)
+		-- (the map left, a notch smaller than it was on the screen: the notch of this map nearest to that, always a step out)
+		local step = ZOOMS[2] / ZOOMS[1]
+		local wanted = from.goal * from.wide / step / ((x1 - x0) * mapWide * fit)
 		for _, value in ipairs(ZOOMS) do
-			if value <= wanted + 0.001 then zoom = value end
+			if value < wanted * step - 0.001 and math.abs(math.log(value / wanted)) < math.abs(math.log(zoom / wanted)) then zoom = value end
 		end
 		zoomGoal = zoom
 		-- (the place under the mouse on the map left, on this one)
 		local u = math.max(0, math.min(1, (cx - from.x) / (from.wide * from.scale)))
 		local v = math.max(0, math.min(1, (cy - from.y) / (from.tall * from.scale)))
-		offsetX = cx - (x0 + u * (x1 - x0)) * mapWide * Scale()
-		offsetY = cy - (y0 + v * (y1 - y0)) * mapTall * Scale()
+		lookX, lookY = x0 + u * (x1 - x0), y0 + v * (y1 - y0)
+		offsetX, offsetY = cx - lookX * mapWide * Scale(), cy - lookY * mapTall * Scale()
 	end
-	local lookX, lookY
 	if from and cx and not x0 and map ~= before and Inside(map, before) then
 		x0, x1, y0, y1 = RectOn(map, before)
 		if x0 then
@@ -478,17 +479,23 @@ end
 function ns.AtlasUp(cx, cy)
 	local info = MapInfo(map)
 	local parent = info and Clean(info.parentMapID)
-	if parent and parent ~= 0 and MapInfo(parent) then ns.AtlasSetMap(parent, true, cx, cy) end
+	if parent and parent ~= 0 and MapInfo(parent) then return ns.AtlasSetMap(parent, true, cx, cy) end
 end
 
--- The wheel, as on one endless map: out of a map seen whole, the map around it; in over a zone that would nearly fill
+-- The wheel, as on one endless map: out of a map, the map around it as soon as the next notch would show it whole (whole is
+-- for a click on it, the minus and the home buttons); in over a zone that would nearly fill
 -- the canvas (or at the closest zoom), into that zone. A glide under way takes no more turns of the wheel.
 local function Wheel(direction, cx, cy)
 	-- (no picture of a map yet: nothing to zoom)
 	if glide then return end
-	if direction < 0 and zoomGoal <= ZOOMS[1] and zoom <= ZOOMS[1] + 0.01 then
-		if not cx then cx, cy = ui.clip:GetWidth() / 2, ui.clip:GetHeight() / 2 end
-		return ns.AtlasUp(cx, cy)
+	if direction < 0 and mapWide and ZoomIndex() <= 2 then
+		local info = MapInfo(map)
+		local parent = info and Clean(info.parentMapID)
+		-- (where it lies on the map around not known, a dungeon: whole first)
+		if zoomGoal <= ZOOMS[1] or parent and parent ~= 0 and RectOn(map, parent) then
+			if not cx then cx, cy = ui.clip:GetWidth() / 2, ui.clip:GetHeight() / 2 end
+			if ns.AtlasUp(cx, cy) then return end
+		end
 	end
 	if direction > 0 and cx and mapWide then
 		local scale = Scale()
